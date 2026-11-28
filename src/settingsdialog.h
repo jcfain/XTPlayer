@@ -61,6 +61,7 @@ signals:
     void messageSend(QString message, XLogLevel loglevel);
     void updateLibrary();
     void cleanUpThumbsDirectory();
+    void retryFailedThumbs();
     void disableHeatmapToggled(bool disabled);
 
 public slots:
@@ -72,6 +73,9 @@ public slots:
     void set_channelProfilesComboBox_value(const QString &arg1);
     void onCleanUpThumbsDirectoryComplete();
     void onCleanUpThumbsDirectoryStopped();
+    void onRetryThumbsComplete();
+    void onRetryThumbsStopped();
+    bool isRetryThumbsRunning() const;
     void initializeVoice(QTextToSpeech* tts);
 
 private slots:
@@ -235,6 +239,8 @@ private slots:
 
     void on_cleanupThumbsPushButton_clicked();
 
+    void on_retryFailedThumbsPushButton_clicked();
+
     void on_disableFunscriptHeatmapheckBox_clicked(bool checked);
 
     void on_webPasswordButton_clicked();
@@ -340,6 +346,10 @@ private:
     QPushButton* saveBtn;
     bool _hasVideoPlayed = false;
     bool _requiresRestart = false;
+    // True only while a user-initiated "retry failed thumbnails" run is in
+    // flight. thumbProcessEnd also fires after the automatic post-library-load
+    // thumb pass, so the retry status UI must ignore those.
+    bool _retryThumbsRunning = false;
 
     void setDeviceStatusStyle(ConnectionStatus status, ConnectionInterface deviceName, QString message = "");
 

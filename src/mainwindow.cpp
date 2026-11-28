@@ -436,6 +436,13 @@ MainWindow::MainWindow(XTEngine* xtengine, QWidget *parent)
     connect(_xSettings, &SettingsDialog::updateLibrary, m_xtengine->mediaLibraryHandler(), &MediaLibraryHandler::libraryChange);
     connect(_xSettings, &SettingsDialog::disableHeatmapToggled, _playerControlsFrame, &PlayerControls::on_heatmapToggled);
     connect(_xSettings, &SettingsDialog::cleanUpThumbsDirectory, m_xtengine->mediaLibraryHandler(), &MediaLibraryHandler::cleanGlobalThumbDirectory);
+    connect(_xSettings, &SettingsDialog::retryFailedThumbs, this, [this]() {
+        if(!m_xtengine->mediaLibraryHandler()->retryFailedThumbs())
+        {
+            DialogHandler::MessageBox(this, tr("Thumb retry cannot be run while the media is loading or another process is running"), XLogLevel::Warning);
+            _xSettings->onRetryThumbsStopped();
+        }
+    });
     connect(_xSettings, &SettingsDialog::messageSend, this, &MainWindow::on_settingsMessageReceive);
 
     connect(m_xtengine->syncHandler(), &SyncHandler::channelPositionChange, _xSettings, &SettingsDialog::setAxisProgressBar, Qt::QueuedConnection);
@@ -583,6 +590,14 @@ MainWindow::MainWindow(XTEngine* xtengine, QWidget *parent)
         _xSettings->onCleanUpThumbsDirectoryStopped();
         DialogHandler::MessageBox(this, tr("Thumb cleanup cannot be run while the media is loading or thumb process is running"), XLogLevel::Warning);
 
+    });
+    connect(m_xtengine->mediaLibraryHandler(), &MediaLibraryHandler::thumbProcessEnd, this, [this]() {
+        // thumbProcessEnd also fires after the automatic post-library-load
+        // thumb pass -- only update the retry UI when a retry was started.
+        if(!_xSettings->isRetryThumbsRunning())
+            return;
+        ui->statusbar->clearMessage();
+        _xSettings->onRetryThumbsComplete();
     });
     connect(this, &MainWindow::backgroundProcessStateChange, this,  &MainWindow::setLoadingStatus);
 

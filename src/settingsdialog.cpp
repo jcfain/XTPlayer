@@ -2293,6 +2293,36 @@ void SettingsDialog::onCleanUpThumbsDirectoryStopped() {
     ui.cleanUpThumbsStatus->setText(tr("Thumb cleanup: Stopped!"));
 }
 
+void SettingsDialog::on_retryFailedThumbsPushButton_clicked()
+{
+    QMessageBox::StandardButton reply;
+    reply = QMessageBox::question(this, tr("WARNING!"), tr("This will retry the thumbnail extraction for all media items that previously failed.\n\nThis process could take a long time.\nContinue?"),
+                                  QMessageBox::Yes|QMessageBox::No);
+    if (reply == QMessageBox::Yes) {
+        ui.retryThumbsStatus->setText(tr("Thumb retry: Running"));
+        _retryThumbsRunning = true;
+        emit retryFailedThumbs();
+    }
+}
+
+bool SettingsDialog::isRetryThumbsRunning() const {
+    return _retryThumbsRunning;
+}
+
+void SettingsDialog::onRetryThumbsComplete() {
+    if(!_retryThumbsRunning)
+        return;
+    _retryThumbsRunning = false;
+    ui.retryThumbsStatus->setText(tr("Thumb retry: Complete!"));
+}
+
+void SettingsDialog::onRetryThumbsStopped() {
+    if(!_retryThumbsRunning)
+        return;
+    _retryThumbsRunning = false;
+    ui.retryThumbsStatus->setText(tr("Thumb retry: Stopped!"));
+}
+
 void SettingsDialog::askHowToResetChannelProfileDefaults() {
     QMessageBox::StandardButton reply = QMessageBox::question(this, tr("Keep current profiles?"), tr("Do you want to keep the current profile names?"),
                                   QMessageBox::Yes|QMessageBox::No);

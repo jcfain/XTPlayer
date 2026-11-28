@@ -1548,6 +1548,23 @@ will be hit for the next chunk.</string>
               </property>
              </widget>
             </item>
+            <item row="11" column="0">
+             <widget class="QPushButton" name="retryFailedThumbsPushButton">
+              <property name="toolTip">
+               <string>Retry the thumbnail extraction for all media items that previously failed.</string>
+              </property>
+              <property name="text">
+               <string>Retry failed thumbnails</string>
+              </property>
+             </widget>
+            </item>
+            <item row="11" column="1">
+             <widget class="QLabel" name="retryThumbsStatus">
+              <property name="text">
+               <string>Thumb retry: Not running</string>
+              </property>
+             </widget>
+            </item>
            </layout>
           </item>
          </layout>
