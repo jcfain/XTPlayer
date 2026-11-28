@@ -101,7 +101,7 @@ jobs:
   publish:
     name: Publish nightly release
     needs: [build, flatpak, meta]
-    if: needs.build.result == 'success'
+    if: needs.build.result == 'success' && needs.flatpak.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
