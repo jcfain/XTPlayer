@@ -1,6 +1,8 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "lib/common/fullscreenmodaldialog.h"
+#include <QProcess>
+#include <QStandardPaths>
 
 MainWindow::MainWindow(XTEngine* xtengine, QWidget *parent)
     : QMainWindow(parent)
@@ -3128,6 +3130,32 @@ void MainWindow::deleteSelectedPlaylist()
     m_xtengine->mediaLibraryHandler()->removeFromCache(selectedFileListItem);
 }
 
+// Returns true if a dolphin process is currently running (used to decide
+// whether to open a new tab in an existing window).
+static bool dolphinProcessRunning()
+{
+    QProcess pgrep;
+    pgrep.start("pgrep", QStringList() << "-x" << "dolphin");
+    pgrep.waitForFinished(1000);
+    return pgrep.exitStatus() == QProcess::NormalExit && pgrep.exitCode() == 0;
+}
+
+// The --tab option only exists in newer dolphin versions, so check the
+// installed build's help output once and cache the result.
+static bool dolphinSupportsTabOption()
+{
+    static bool supported = []() {
+        QProcess help;
+        help.start("dolphin", QStringList() << "--help");
+        if(!help.waitForFinished(3000))
+            return false;
+        // "--tab " (trailing space) so it doesn't match --tabbar, which
+        // older versions have.
+        return QString::fromLocal8Bit(help.readAllStandardOutput()).contains("--tab ");
+    }();
+    return supported;
+}
+
 void MainWindow::showInGraphicalShell(QString path)
 {
     const QFileInfo fileInfo(path);
@@ -3150,24 +3178,103 @@ void MainWindow::showInGraphicalShell(QString path)
                << QLatin1String("tell application \"Finder\" to activate");
     QProcess::execute(QLatin1String("/usr/bin/osascript"), scriptArgs);
 #elif defined(Q_OS_LINUX)
-    // we cannot select a file here, because no file browser really supports it...
-    //const QString folder = fileInfo.isDir() ? fileInfo.absoluteFilePath() : fileInfo.filePath();
-    bool success = QDesktopServices::openUrl(QUrl::fromLocalFile(fileInfo.filePath()));
-    if (!success)
-        DialogHandler::Dialog(this, "Error opening file");
+    // The app may be deployed with its own Qt (e.g. AppImage), in which
+    // case LD_LIBRARY_PATH & friends point at the app's Qt libraries.
+    // Launching a system file manager with that environment makes it load
+    // a mix of the system's and the app's Qt libraries, crashing it with
+    // "symbol lookup error" - so strip those variables for the child.
+    const QStringList appEnvVars = { "LD_LIBRARY_PATH", "LD_PRELOAD",
+        "QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH", "QT_PLUGIN_INCLUDE_PATH",
+        "QML2_IMPORT_PATH", "QML_IMPORT_PATH" };
 
-   // QProcess proc;
-   // bool success = proc.startDetached("xdg-open", QStringList() << fileInfo.path() );
-   // const QString error = QString::fromLocal8Bit(proc.readAllStandardError());
-   // success = success && error.isEmpty();
-   // if (!success)
-   //     DialogHandler::Dialog(this, error);
-//    QProcess browserProc;
-//    bool success = browserProc.startDetached("gtk-launch \"$(xdg-mime query default inode/directory)\"", QStringList() << folder );
-//    const QString error = QString::fromLocal8Bit(browserProc.readAllStandardError());
-//    success = success && error.isEmpty();
-//    if (!success)
-//        DialogHandler::Dialog(error, XLogLevel::Critical);
+    // QProcess::startDetached() cannot take a custom environment, so wrap
+    // the command in `env -u VAR` (coreutils, present on all Linux systems)
+    // to strip the app's Qt deployment variables for the child.
+    auto launchDetached = [this, &appEnvVars](const QString& program, const QStringList& args) {
+        QStringList envArgs;
+        for(const QString& var : appEnvVars)
+            envArgs << "-u" << var;
+        envArgs << program << args;
+        if(!QProcess::startDetached("env", envArgs))
+            DialogHandler::Dialog(this, "Error opening file");
+    };
+
+    if (fileInfo.isDir())
+    {
+        launchDetached("xdg-open", QStringList() << fileInfo.filePath());
+    }
+    else
+    {
+        // Open the file manager with the file selected. The major file
+        // managers all support a "--select" argument:
+        //   nautilus (GNOME), dolphin (KDE/Plasma), thunar (XFCE),
+        //   caja (MATE), nemo (Cinnamon)
+        const QString filePath = fileInfo.absoluteFilePath();
+        const QString session = qEnvironmentVariable("XDG_CURRENT_DESKTOP",
+                                                     qEnvironmentVariable("DESKTOP_SESSION")).toLower();
+        struct { const char* session; const char* binary; } knownFileManagers[] = {
+            { "gnome", "nautilus" },
+            { "gnome-classic", "nautilus" },
+            { "unity", "nautilus" },
+            { "kde", "dolphin" },
+            { "plasma", "dolphin" },
+            { "xfce", "thunar" },
+            { "mate", "caja" },
+            { "cinnamon", "nemo" },
+            { "budgie", "nemo" },
+        };
+        QString fileManager;
+        // XDG_CURRENT_DESKTOP can hold multiple colon-separated entries.
+        foreach(const QString part, session.split(':'))
+        {
+            const QString trimmed = part.trimmed();
+            for(const auto& fm : knownFileManagers)
+            {
+                if(trimmed == fm.session && !QStandardPaths::findExecutable(fm.binary).isEmpty())
+                {
+                    fileManager = fm.binary;
+                    break;
+                }
+            }
+            if(!fileManager.isEmpty())
+                break;
+        }
+        // No session match: fall back to whichever known file manager is installed.
+        if(fileManager.isEmpty())
+        {
+            const QStringList candidates = { "nautilus", "dolphin", "thunar", "caja", "nemo" };
+            foreach(const QString candidate, candidates)
+            {
+                if(!QStandardPaths::findExecutable(candidate).isEmpty())
+                {
+                    fileManager = candidate;
+                    break;
+                }
+            }
+        }
+        if(!fileManager.isEmpty())
+        {
+            QStringList args;
+            if(fileManager == "dolphin" && dolphinProcessRunning() && dolphinSupportsTabOption())
+            {
+                // A dolphin window is already open: add a new tab to the
+                // existing window instead of opening another one. Dolphin's
+                // --tab only takes a folder, so the file can't be selected
+                // this way.
+                args << "--tab" << fileInfo.path();
+            }
+            else
+            {
+                args << "--select" <<  "--new-window" << filePath;
+            }
+            launchDetached(fileManager, args);
+        }
+        else
+        {
+            // No known file manager found: open the containing directory.
+            launchDetached("xdg-open", QStringList() << fileInfo.path());
+        }
+    }
 #endif
 }
 
