@@ -45,7 +45,16 @@ void XTPSettings::load(QSettings* settingsToLoadFrom) {
         settingsToLoadFrom = getSettings();
 
     m_selectedTheme = settingsToLoadFrom->value("selectedTheme").toString();
-    m_selectedTheme = m_selectedTheme.isEmpty() || !QFile::exists(m_selectedTheme) ? QCoreApplication::applicationDirPath() + "/themes/dark.css" : m_selectedTheme;
+    // Bundled-theme fallback. In an AppImage, applicationDirPath() is the
+    // mount root, but themes are bundled under usr/bin/ - the APPDIR env var
+    // (set by the AppImage runtime) points at the mount, so reach them via
+    // usr/bin/. A persisted selectedTheme from another machine/build is
+    // validated by the QFile::exists() check and falls back here.
+    QString themeBaseDir = QCoreApplication::applicationDirPath();
+    QString appDirEnv = QString::fromLocal8Bit(qgetenv("APPDIR"));
+    if(!appDirEnv.isEmpty())
+        themeBaseDir = appDirEnv + "/usr/bin";
+    m_selectedTheme = m_selectedTheme.isEmpty() || !QFile::exists(m_selectedTheme) ? themeBaseDir + "/themes/dark.css" : m_selectedTheme;
     m_xwindowPos = settingsToLoadFrom->value("xwindowPos").toPoint();
     m_xwindowSize = settingsToLoadFrom->value("xwindowSize").toSize();
     m_xLibraryPos = settingsToLoadFrom->value("xLibraryWindowPos").toPoint();
