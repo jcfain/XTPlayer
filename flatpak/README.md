@@ -100,14 +100,15 @@ publish requires both the `build` and `flatpak` jobs to succeed.
 ## Release flow
 
 The committed `xtp-web` source points at the release asset
-`xtp-web-<tag>.tar.xz`, which CI does NOT publish (it is excluded from the
-release assets) — upload it to the release before tagging, or the Flathub
-build will 404. Then:
+`xtp-web-<tag>.tar.xz`. CI publishes it automatically: the publish job
+renames the shared web-bundle artifact to `xtp-web-<tag>.tar.xz` and
+includes it in the release assets, so the Flathub build can fetch it
+without a manual upload. To release:
 
-1. Upload `xtp-web-<tag>.tar.xz` to the release
-2. `bash flatpak/bump-version.sh --commit` — syncs the `.desktop` Version,
+1. `bash flatpak/bump-version.sh --commit` — syncs the `.desktop` Version,
    the manifest's git tags and the web-bundle URL to `XTEngine_global.h`
-3. Tag — CI builds from the committed manifest (no patching)
+2. Tag — CI builds from the committed manifest (no patching) and publishes
+   `xtp-web-<tag>.tar.xz` alongside the other assets
 
 ## Settings / data location
 
