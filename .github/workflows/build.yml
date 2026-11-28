@@ -1186,14 +1186,19 @@ jobs:
           "$QT_DIR/bin/windeployqt.exe" --dir "$STAGING" "$STAGING/XTPlayer.exe"
           "$QT_DIR/bin/windeployqt.exe" --dir "$STAGING" "$STAGING/XTEngine.dll"
           # Deploy the FFmpeg multimedia backend plugin. windeployqt does not
-          # reliably deploy it, and the app forces QT_MEDIA_BACKEND=ffmpeg (see
-          # settingshandler.cpp) - without the plugin, QMediaPlayer fails with
-          # "ffmpeg backend not found". This is the Windows equivalent of the
-          # Linux step copying libffmpegmediaplugin.so.
+          # reliably deploy it, so copy it explicitly (Windows equivalent of the
+          # Linux libffmpegmediaplugin.so step).
           mkdir -p "$STAGING/plugins/multimedia"
           if ls "${QT_DIR}/plugins/multimedia/"*ffmpegmediaplugin* >/dev/null 2>&1; then
             cp -f "${QT_DIR}/plugins/multimedia/"*ffmpegmediaplugin* "$STAGING/plugins/multimedia/"
-            echo "Deployed FFmpeg multimedia plugin:"
+            # CRITICAL: the FFmpeg plugin has transitive Qt6 deps (Qt6Quick,
+            # Qt6Qml*, Qt6OpenGL, ...) that windeployqt does NOT deploy - it
+            # only follows the main executable's deps, not the plugin's.
+            # Without them the plugin fails to load -> "ffmpeg backend not
+            # found". Run windeployqt on the plugin to deploy them (the
+            # Windows equivalent of the Linux libQt6* copy).
+            "$QT_DIR/bin/windeployqt.exe" --dir "$STAGING" "$STAGING/plugins/multimedia/ffmpegmediaplugin.dll"
+            echo "Deployed FFmpeg multimedia plugin + its Qt6 deps:"
             ls -la "$STAGING/plugins/multimedia/"
           else
             echo "WARNING: FFmpeg multimedia plugin not found in ${QT_DIR}/plugins/multimedia"
