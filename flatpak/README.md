@@ -1,48 +1,44 @@
 # XTPlayer Flatpak
 
-Flatpak packaging for XTPlayer on top of **org.kde.Platform 6.12-beta**
-(Qt 6.12, whose `libffmpegmediaplugin.so` links FFmpeg 9.x /
-`libavcodec.so.63`).
-
-## Why a custom runtime build?
-
-`org.kde.Platform` 6.12 is not published on Flathub yet (KDE's `qt6.12`
-branch is `6.12-beta`). We build it once per arch with
-`build-kde-runtime.sh` and ship it **in the same flatpak repo as the app**,
-so installing is a single remote + a single `flatpak install`.
-
-When KDE publishes 6.12 on Flathub, the manifest's `runtime`/`sdk` lines
-can be pointed at the published branch and the custom runtime build retired.
+Flatpak packaging for XTPlayer on top of the standard
+**org.freedesktop.Platform 26.08** base (from Flathub). Qt6 is built INTO
+the app (only the modules the app uses — it is a pure QtWidgets app), so the
+deliverable is a small ~60-120MB `.flatpak` bundle per arch, NOT a combined
+runtime repo. The base is pulled from Flathub on first install.
 
 ## What's in the app
 
 - **XTPlayer + XTEngine** — built from source (qmake), sibling layout
+- **Qt6** — built by the manifest and trimmed to the modules the app uses
+  (`sql` + `printsupport` disabled); static libs, headers, mkspecs, cmake,
+  pkgconfig, man and docs are stripped from the bundle
 - **Custom FFmpeg n9.0.1** — dav1d + aom (AV1); `--enable-v4l2-m2m` on
   aarch64 (RK3588 hw decode path, needs the rkmpp libv4l plugin at runtime
   to actually offload — without it, dav1d software decode),
   `--enable-vaapi --enable-vdpau --enable-vulkan` on x86_64. Installed to
-  `/app/lib`, which shadows the runtime for the Qt FFmpeg plugin's
+  `/app/lib`, which shadows the base for the Qt FFmpeg plugin's
   `libavcodec.so.63` dependency
 - **qtgamepadlegacy** — evdev gamepad support (LGPLv3/GPL); needs
   `--device=all` + `--filesystem=/run/udev:ro` (RetroArch's pattern)
 - **Angular web bundle** — CI-built, injected at `XTEngine/src/www`
-- **Media backend** — FFmpeg by default
-  (`QT_MULTIMEDIA_PREFERRED_PLUGINS=ffmpeg`); the runtime's GStreamer
-  backend (with codecs) is present as a fallback
+- **Media backend** — FFmpeg (GStreamer is not included in the flatpak build)
 
 ## Building locally
 
 ```bash
-# 1. Build the runtime once (per arch) — ~1-3 h, cached in ./kde-runtime-build
-flatpak/build-kde-runtime.sh x86_64          # and/or: aarch64
+# 1. Install the base + SDK from Flathub (once per arch)
+flatpak --user remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak --user install flathub org.freedesktop.Platform/x86_64/26.08 org.freedesktop.Sdk/x86_64/26.08
 
 # 2. Build the app (uses the git sources in the manifest; for a dev build
 #    against local checkouts, patch the manifest first):
-bash flatpak/patch-manifest.sh flatpak/manifest.json xtp-web.tar.xz manifest-patched.json
-flatpak-builder --repo=kde-runtime-build/repo --force-clean build manifest-patched.json
+bash flatpak/patch-manifest.sh flatpak/manifest.json xtp-web.tar.xz manifest-patched.json x86_64
+flatpak-builder --user --ccache --repo=repo build manifest-patched.json
 
-# 3. Install from the repo
-flatpak --user install --repo=kde-runtime-build/repo io.github.jcfain.XTPlayer
+# 3. Package + install
+flatpak build-update-repo repo
+flatpak build-bundle repo XTPlayer-<version>-Linux-x86_64.flatpak io.github.jcfain.XTPlayer
+flatpak install XTPlayer-<version>-Linux-x86_64.flatpak
 ```
 
 `xtp-web.tar.xz` is the Angular bundle (`src/wwwsrc/dist/xtp-web/browser`
@@ -50,14 +46,15 @@ tarred) — CI builds it in the `web` job.
 
 ## Installing (from a release asset)
 
-CI publishes one combined repo tarball per arch (runtime + app):
+CI publishes one self-contained bundle per arch:
 
 ```bash
-# --no-gpg-verify: the repo is unsigned (personal pipeline, no GPG key)
-flatpak remote-add --if-not-exists --no-gpg-verify xtp \
-    https://github.com/jcfain/XTPlayer/releases/download/<tag>/xtp-flatpak-<arch>-<tag>.tar.xz
-flatpak install xtp io.github.jcfain.XTPlayer
+flatpak install XTPlayer-<version>-Linux-<arch>.flatpak
 ```
+
+(most desktop file managers will also let you double-click the `.flatpak`
+file). The `org.freedesktop.Platform` base is pulled from Flathub on first
+install.
 
 ## Headless service (SteamOS / any systemd host)
 
@@ -79,30 +76,39 @@ Reusable workflow — called by `nightly.yml` (Development, `version: nightly`)
 and `release.yml` (main, `version: <tag>`), the same pattern as `build.yml`.
 Also runnable standalone via "Run workflow".
 
-- `web` — Angular bundle (artifact `xtp-web-flatpak`; named differently from
-  `build.yml`'s `xtp-web` so both can run in the same workflow run)
-- `runtime-{x86_64,aarch64}` — `build-kde-runtime.sh`, cached in
-  `kde-runtime-build/` so re-runs are incremental
+- `web` — Angular bundle (artifact `xtp-web`). When called by the
+  orchestrator it reuses the shared `xtp-web` artifact built once by
+  nightly/release; standalone runs build locally.
+- `version-check` — the `version` input (the git tag for releases) must
+  match `XTEngine_global.h`, and `flatpak/XTPlayer.desktop`'s `Version=` must
+  match the header too (that's what Flatpak/Flathub uses for the app version
+  and upgrade ordering).
 - `flatpak-{x86_64,aarch64}` — x86_64 on `ubuntu-24.04`, **aarch64 native
-  on `ubuntu-24.04-arm`** (no qemu/binfmt); builds the app into the runtime
-  repo and publishes the combined tarball
+  on `ubuntu-24.04-arm`** (no qemu/binfmt); builds the app on the freedesktop
+  base and packages `XTPlayer-<version>-Linux-<arch>.flatpak`
+
+Both `.flatpak-builder/cache` (ostree downloads) and
+`.flatpak-builder/ccache` (the ~1.2G Qt6/FFmpeg compile cache) are persisted
+via `actions/cache`, keyed per-arch — the ccache is what keeps the warm
+Qt6/FFmpeg recompile fast.
 
 The nightly/release publish jobs flatten all artifacts into the release, so
-the `xtp-flatpak-<arch>-<version>.tar.xz` repos are published alongside the
-AppImages/zips/DMGs (the internal `xtp-runtime-*` repos and web bundle are
-excluded). A flatpak failure does not block the release — publish only
-requires the `build` job to succeed.
+the bundles are published alongside the AppImages/zips/DMGs (the internal
+`xtp-web` bundle is excluded). A flatpak failure blocks the release —
+publish requires both the `build` and `flatpak` jobs to succeed.
 
-## Release flow: web bundle sha256
+## Release flow
 
 The committed `xtp-web` source points at the release asset
-`xtp-web-<tag>.tar.xz` (no sha256 until the asset exists). For a release:
+`xtp-web-<tag>.tar.xz`. CI publishes it automatically: the publish job
+renames the shared web-bundle artifact to `xtp-web-<tag>.tar.xz` and
+includes it in the release assets, so the Flathub build can fetch it
+without a manual upload. To release:
 
-1. Upload `xtp-web-<tag>.tar.xz` to the release
-2. Add its sha256 to the manifest's `xtp-web` source
-3. Bump `version` in the manifest + the `tag` fields of the `xtplayer`
-   sources to `<tag>`
-4. Tag — CI builds from the committed manifest (no patching)
+1. `bash flatpak/bump-version.sh --commit` — syncs the `.desktop` Version,
+   the manifest's git tags and the web-bundle URL to `XTEngine_global.h`
+2. Tag — CI builds from the committed manifest (no patching) and publishes
+   `xtp-web-<tag>.tar.xz` alongside the other assets
 
 ## Settings / data location
 

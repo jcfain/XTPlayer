@@ -360,7 +360,7 @@
             "sources": [
                 {
                     "type": "archive",
-                    "url": "https://github.com/jcfain/XTPlayer/releases/download/v0.7.0rc/xtp-web-v0.7.0rc.tar.xz",
+                    "url": "https://github.com/jcfain/XTPlayer/releases/download/v0.7.0/xtp-web-v0.7.0.tar.xz",
                     "dest": "web"
                 }
             ]
@@ -386,13 +386,13 @@
                 {
                     "type": "git",
                     "url": "https://github.com/jcfain/XTPlayer",
-                    "tag": "v0.7.0rc",
+                    "tag": "v0.7.0",
                     "dest": "XTPlayer"
                 },
                 {
                     "type": "git",
                     "url": "https://github.com/jcfain/XTEngine",
-                    "tag": "v0.7.0rc",
+                    "tag": "v0.7.0",
                     "dest": "XTEngine"
                 }
             ]

@@ -330,6 +330,7 @@ void SettingsDialog::setupUi()
 
         ui.gamePadCheckbox->setChecked(SettingsHandler::getGamepadEnabled());
         ui.videoIncrementSpinBox->setValue(SettingsHandler::getVideoIncrement());
+        ui.thumbExtractionTimeoutSpinBox->setValue(SettingsHandler::getThumbExtractionTimeout());
         ui.voiceGroupBox->setChecked(!SettingsHandler::getDisableSpeechToText());
         ui.disableVRScriptNotFoundCheckbox->setChecked(SettingsHandler::getDisableVRScriptSelect());
 
@@ -338,6 +339,7 @@ void SettingsDialog::setupUi()
             SettingsHandler::setSerialPort(value);
         });
         connect(ui.videoIncrementSpinBox, QOverload<int>::of(&XSpinBox::valueChanged), this, &SettingsDialog::on_videoIncrement_valueChanged);
+        connect(ui.thumbExtractionTimeoutSpinBox, QOverload<int>::of(&XSpinBox::valueChanged), this, &SettingsDialog::on_thumbExtractionTimeoutSpinBox_valueChanged);
 
 
         ui.showLoneFunscriptsInLibraryCheckbox->setChecked(SettingsHandler::getHideStandAloneFunscriptsInLibrary());
@@ -455,7 +457,7 @@ void SettingsDialog::setupUi()
         ui.useHardwareDecodingCombo->blockSignals(false);
         connect(ui.useHardwareDecodingCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &SettingsDialog::on_useHardwareDecodingCombo_currentIndexChanged);
         ui.hardwareDecodeStatusLabel->setWordWrap(true);
-        ui.hardwareDecodeStatusLabel->setText(SettingsHandler::hardwareDecodeStatus());
+        ui.hardwareDecodeStatusLabel->setText(SettingsHandler::hardwareDecodeStatus(hwPref));
         ui.fullscreenUIOnlyOnMouseover->setChecked(XTPSettings::getFullScreenUIOnlyOnMouseOver());
 
         ui.useDTRAndRTSChk->setChecked(SettingsHandler::getUseDTRAndRTS());
@@ -1709,6 +1711,11 @@ void SettingsDialog::on_videoIncrement_valueChanged(int value)
     SettingsHandler::setVideoIncrement(value);
 }
 
+void SettingsDialog::on_thumbExtractionTimeoutSpinBox_valueChanged(int value)
+{
+    SettingsHandler::setThumbExtractionTimeout(value);
+}
+
 void SettingsDialog::on_invertFunscriptXCheckBox_clicked(bool checked)
 {
     FunscriptHandler::setInverted(checked);
@@ -2065,8 +2072,20 @@ void SettingsDialog::Import(QWidget* parent)
 
 void SettingsDialog::requestRestart(QWidget* parent)
 {
+    // Clear the pending-restart flag before showing the modal prompt so that
+    // any later dialog close path (reject() / on_dialogButtonboxClicked) does
+    // not re-trigger askRestart. This matters because QCoreApplication::quit()
+    // invoked via quit(false) is asynchronous: the event loop keeps running and
+    // would otherwise emit a second "Restart?" prompt when the dialog is closed
+    // during the shutdown sequence. (Mirrors the guard in askRestart.)
+    _requiresRestart = false;
+    // defaultButton = 0 ("Exit XTP") is the Enter/default button.
+    // escapeButton = 0 ("Exit XTP") is the Escape/X-dismiss button, so dismissing
+    // the prompt (Escape key or window X) exits the app instead of restarting it.
+    // Previously escapeButton was 1 ("Restart now"), which made dismissing the
+    // prompt restart the application.
     int value = QMessageBox::question(parent, tr("Restart Application"), tr("Changes will take effect on application restart."),
-                                  tr("Exit XTP"), tr("Restart now"), 0, 1);
+                                  tr("Exit XTP"), tr("Restart now"), 0, 0);
     quit(value);
 }
 void SettingsDialog::askRestart(QWidget* parent, QString message)
@@ -2100,7 +2119,7 @@ void SettingsDialog::restart()
 
 void SettingsDialog::on_openDeoPDFButton_clicked()
 {
-    QString filePath = QApplication::applicationDirPath() + "/XTP_and_VR_guide.pdf";
+    QString filePath = QApplication::applicationDirPath() + "/www/assets/XTP_and_VR_guide.pdf";
     if(QFile::exists(filePath)) {
         QDesktopServices::openUrl(QUrl::fromLocalFile(filePath));
     } else {
@@ -2272,6 +2291,36 @@ void SettingsDialog::onCleanUpThumbsDirectoryComplete() {
 
 void SettingsDialog::onCleanUpThumbsDirectoryStopped() {
     ui.cleanUpThumbsStatus->setText(tr("Thumb cleanup: Stopped!"));
+}
+
+void SettingsDialog::on_retryFailedThumbsPushButton_clicked()
+{
+    QMessageBox::StandardButton reply;
+    reply = QMessageBox::question(this, tr("WARNING!"), tr("This will retry the thumbnail extraction for all media items that previously failed.\n\nThis process could take a long time.\nContinue?"),
+                                  QMessageBox::Yes|QMessageBox::No);
+    if (reply == QMessageBox::Yes) {
+        ui.retryThumbsStatus->setText(tr("Thumb retry: Running"));
+        _retryThumbsRunning = true;
+        emit retryFailedThumbs();
+    }
+}
+
+bool SettingsDialog::isRetryThumbsRunning() const {
+    return _retryThumbsRunning;
+}
+
+void SettingsDialog::onRetryThumbsComplete() {
+    if(!_retryThumbsRunning)
+        return;
+    _retryThumbsRunning = false;
+    ui.retryThumbsStatus->setText(tr("Thumb retry: Complete!"));
+}
+
+void SettingsDialog::onRetryThumbsStopped() {
+    if(!_retryThumbsRunning)
+        return;
+    _retryThumbsRunning = false;
+    ui.retryThumbsStatus->setText(tr("Thumb retry: Stopped!"));
 }
 
 void SettingsDialog::askHowToResetChannelProfileDefaults() {
@@ -2487,7 +2536,7 @@ void SettingsDialog::on_useHardwareDecodingCombo_currentIndexChanged(int index)
         return;
     const QString value = ui.useHardwareDecodingCombo->itemText(index);
     SettingsHandler::changeSetting(SettingKeys::useHardwareDecoding, value, true);
-    ui.hardwareDecodeStatusLabel->setText(SettingsHandler::hardwareDecodeStatus());
+    ui.hardwareDecodeStatusLabel->setText(SettingsHandler::hardwareDecodeStatus(value));
 }
 
 void SettingsDialog::on_fullscreenUIOnlyOnMouseover_clicked(bool checked)

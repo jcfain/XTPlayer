@@ -75,7 +75,7 @@ jobs:
   publish:
     name: Create release
     needs: [build, flatpak]
-    if: needs.build.result == 'success'
+    if: needs.build.result == 'success' && needs.flatpak.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Download artifacts
@@ -84,7 +84,12 @@ jobs:
           path: dist
       - name: Flatten artifacts
         run: |
-          rm -rf dist/xtp-web   # internal web-bundle artifact, not a release asset
+          # Publish the web bundle under the versioned name the flatpak
+          # manifest's xtp-web source expects
+          # (releases/download/<tag>/xtp-web-<tag>.tar.xz) so the Flathub
+          # build can fetch it without a manual upload.
+          mv dist/xtp-web/xtp-web.tar.xz "dist/xtp-web-${{ github.ref_name }}.tar.xz"
+          rm -rf dist/xtp-web
           find dist -type f -exec mv {} dist/ \;
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -103,7 +108,7 @@ jobs:
             > First launch: right-click the app → **Open** (or
             > `xattr -d com.apple.quarantine /Applications/XTPlayer.app`).
 
-            > **Flatpak:** download the `xtp-flatpak-<arch>-<tag>.flatpak` asset, then
-            > `flatpak install xtp-flatpak-<arch>-<tag>.flatpak`
+            > **Flatpak:** download the `XTPlayer-<tag>-Linux-<arch>.flatpak` asset, then
+            > `flatpak install XTPlayer-<tag>-Linux-<arch>.flatpak`
           files: |
             dist/*

@@ -26,10 +26,10 @@ XTPlayer is a cross platform TCode media player.
 A self-contained Flatpak build (x86_64 and aarch64) is published alongside each release. It bundles Qt6, an AV1-capable FFmpeg, and the web UI, and runs on the standard `org.freedesktop.Platform` base (downloaded from Flathub on first install).
 
 1. [Install Flatpak](https://docs.flatpak.org/en/latest/getting-started.html) if you don't already have it.
-2. Download the `xtp-flatpak-<arch>-<version>.flatpak` asset for your architecture from the [release](https://github.com/jcfain/XTPlayer/releases/latest) page.
+2. Download the `XTPlayer-<version>-Linux-<arch>.flatpak` asset for your architecture from the [release](https://github.com/jcfain/XTPlayer/releases/latest) page.
 3. Install it:
    ```
-   flatpak install xtp-flatpak-x86_64-<version>.flatpak
+   flatpak install XTPlayer-<version>-Linux-x86_64.flatpak
    ```
    (most desktop file managers will also let you double-click the `.flatpak` file.)
 4. Launch **XTPlayer** from your app menu (app id `io.github.jcfain.XTPlayer`).
