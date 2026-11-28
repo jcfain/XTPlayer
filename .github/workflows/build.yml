@@ -1205,15 +1205,16 @@ jobs:
           fi
           [ -f "$CODEC_PREFIX/bin/aom.dll" ] && cp "$CODEC_PREFIX/bin/aom.dll" "$STAGING/" || true
           # Zip with contents at the zip root (like the 7z releases).
-          # --format zip is REQUIRED: bsdtar's -a only auto-detects the
-          # COMPRESSION from the extension, so on the runner's tar.exe
-          # "-a -cf x.zip" wrote a plain tar archive named .zip (Windows:
-          # "not a valid zip file").
+          # The runner's tar (via Git Bash) is GNU tar, which CANNOT write
+          # zip archives: "-a -cf x.zip" produced a plain tar named .zip
+          # (Windows: "not a valid zip file") and "--format zip" is rejected
+          # ("Invalid archive format"). Use 7-Zip, preinstalled on GitHub
+          # Windows runners.
           cd "$STAGING"
-          tar.exe --format zip -cf "../XTPlayer-${{ inputs.version }}_Win_x86_64.zip" *
+          "/c/Program Files/7-Zip/7z.exe" a -tzip "../XTPlayer-${{ inputs.version }}_Win_x86_64.zip" *
           # Fail loudly if the archive is unreadable (guards against the
           # tar-not-zip regression above).
-          tar.exe -tf "../XTPlayer-${{ inputs.version }}_Win_x86_64.zip" > /dev/null
+          "/c/Program Files/7-Zip/7z.exe" l "../XTPlayer-${{ inputs.version }}_Win_x86_64.zip" > /dev/null
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
