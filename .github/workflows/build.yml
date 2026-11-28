@@ -1185,6 +1185,20 @@ jobs:
           # Qt DLLs + plugins (same as win_release_deploy-release.bat)
           "$QT_DIR/bin/windeployqt.exe" --dir "$STAGING" "$STAGING/XTPlayer.exe"
           "$QT_DIR/bin/windeployqt.exe" --dir "$STAGING" "$STAGING/XTEngine.dll"
+          # Deploy the FFmpeg multimedia backend plugin. windeployqt does not
+          # reliably deploy it, and the app forces QT_MEDIA_BACKEND=ffmpeg (see
+          # settingshandler.cpp) - without the plugin, QMediaPlayer fails with
+          # "ffmpeg backend not found". This is the Windows equivalent of the
+          # Linux step copying libffmpegmediaplugin.so.
+          mkdir -p "$STAGING/plugins/multimedia"
+          if ls "${QT_DIR}/plugins/multimedia/"*ffmpegmediaplugin* >/dev/null 2>&1; then
+            cp -f "${QT_DIR}/plugins/multimedia/"*ffmpegmediaplugin* "$STAGING/plugins/multimedia/"
+            echo "Deployed FFmpeg multimedia plugin:"
+            ls -la "$STAGING/plugins/multimedia/"
+          else
+            echo "WARNING: FFmpeg multimedia plugin not found in ${QT_DIR}/plugins/multimedia"
+            ls -la "${QT_DIR}/plugins/multimedia/" 2>/dev/null
+          fi
           # Extras (same set as win_release_deploy-release.bat)
           cp ../XTEngine/src/rename_me_for_local_settings.ini "$STAGING/"
           mkdir -p "$STAGING/www/assets" && cp XTP_and_VR_guide.pdf "$STAGING/www/assets/"
