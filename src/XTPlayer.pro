@@ -129,6 +129,17 @@ CONFIG(debug, debug|release) {
     DESTDIR = $$shell_path($$OUT_PWD/release)
     LIBS += -L$$PWD/../../XTEngine/build-release/release -lxtengine
 }
+# Keep build artifacts OUT of $$DESTDIR (release/): qmake's default puts object
+# files AND moc/rcc/uic generated sources (qrc_*.cpp, moc_*.cpp, ...) in the
+# target dir, and the Windows package ships $$DESTDIR wholesale - that added
+# ~16 MB of build cruft to the zip. Point them at the build root (OUT_PWD)
+# instead - a plain dir that already exists, so no mkdir is needed and the
+# package (which ships only release/) stays clean. shell_path() (like DESTDIR
+# above) makes it a native path on Windows / a no-op on Linux.
+OBJECTS_DIR = $$shell_path($$OUT_PWD)
+MOC_DIR     = $$shell_path($$OUT_PWD)
+RCC_DIR     = $$shell_path($$OUT_PWD)
+UI_DIR      = $$shell_path($$OUT_PWD)
 INCLUDEPATH += $$PWD/../../XTEngine/src
 DEPENDPATH += $$PWD/../../XTEngine/src
 
@@ -287,15 +298,17 @@ qtPrepareTool(LRELEASE, lrelease)
 # in the build dir: `cp -R` alone only adds/overwrites and never deletes, so old
 # bundles (e.g. main-XXXX.js / styles-XXXX.css) would linger and the served page
 # could go stale. Wiping makes $$DESTDIR/www an exact mirror of the source.
+# themes/ is wiped the same way: copying into an EXISTING dir nests the source
+# inside it (xcopy: themes/themes/...), so the copy must be idempotent.
 win32 {
     # rm -rf (not `rmdir /s /q`): works under BOTH cmd.exe (Qt's MinGW
     # ships rm.exe) and Git Bash / MSYS shells, where mingw32-make runs
     # recipes through POSIX sh and `rmdir /s /q` fails.
     rmDir = rm -rf
-    copydata.commands = $(COPY_DIR) $$shell_path($$PWD/themes) $$shell_path($$DESTDIR/themes) && $$rmDir $$shell_path($$DESTDIR/www) && $(COPY_DIR) $$shell_path($$PWD/../../XTEngine/src/www) $$shell_path($$DESTDIR)
+    copydata.commands = $$rmDir $$shell_path($$DESTDIR/themes) && $(COPY_DIR) $$shell_path($$PWD/themes) $$shell_path($$DESTDIR/themes) && $$rmDir $$shell_path($$DESTDIR/www) && $(COPY_DIR) $$shell_path($$PWD/../../XTEngine/src/www) $$shell_path($$DESTDIR)
 } else {
     rmDir = rm -rf
-    copydata.commands = $(COPY_DIR) $$PWD/themes $$DESTDIR && $$rmDir $$DESTDIR/www && $(COPY_DIR) $$PWD/../../XTEngine/src/www $$DESTDIR
+    copydata.commands = $$rmDir $$DESTDIR/themes && $(COPY_DIR) $$PWD/themes $$DESTDIR && $$rmDir $$DESTDIR/www && $(COPY_DIR) $$PWD/../../XTEngine/src/www $$DESTDIR
 }
 first.depends = $(first) copydata
 export(first.depends)
