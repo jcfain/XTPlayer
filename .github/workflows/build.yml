@@ -125,7 +125,15 @@ jobs:
         with:
           ref: ${{ inputs.player-branch }}
       - name: Clone XTEngine (sibling of the workspace, as the .pro files expect)
-        run: git clone --depth 1 --branch ${{ inputs.engine-branch }} https://github.com/jcfain/XTEngine.git ../XTEngine
+        run: |
+          git clone --depth 1 --branch ${{ inputs.engine-branch }} https://github.com/jcfain/XTEngine.git ../XTEngine
+          # Provenance: log the EXACT commits this build is made from. The
+          # XTEngine clone prints no SHA, so without this the engine commit is
+          # invisible in the log (this is what made the #113 miss hard to spot).
+          echo "=== BUILD PROVENANCE ==="
+          echo "XTPlayer: $(git rev-parse HEAD)"
+          echo "XTEngine: $(git -C ../XTEngine rev-parse HEAD)"
+          git -C ../XTEngine log -1 --format='  XTEngine %h%n  subject: %s%n  author:  %an%n  date:    %ci'
       - name: Restore CI-built web bundle
         uses: actions/download-artifact@v4
         with:
@@ -400,7 +408,15 @@ jobs:
         with:
           ref: ${{ inputs.player-branch }}
       - name: Clone XTEngine (sibling of the workspace, as the .pro files expect)
-        run: git clone --depth 1 --branch ${{ inputs.engine-branch }} https://github.com/jcfain/XTEngine.git ../XTEngine
+        run: |
+          git clone --depth 1 --branch ${{ inputs.engine-branch }} https://github.com/jcfain/XTEngine.git ../XTEngine
+          # Provenance: log the EXACT commits this build is made from. The
+          # XTEngine clone prints no SHA, so without this the engine commit is
+          # invisible in the log (this is what made the #113 miss hard to spot).
+          echo "=== BUILD PROVENANCE ==="
+          echo "XTPlayer: $(git rev-parse HEAD)"
+          echo "XTEngine: $(git -C ../XTEngine rev-parse HEAD)"
+          git -C ../XTEngine log -1 --format='  XTEngine %h%n  subject: %s%n  author:  %an%n  date:    %ci'
       - name: Restore CI-built web bundle
         uses: actions/download-artifact@v4
         with:
@@ -1008,7 +1024,15 @@ jobs:
         with:
           ref: ${{ inputs.player-branch }}
       - name: Clone XTEngine (sibling of the workspace, as the .pro files expect)
-        run: git clone --depth 1 --branch ${{ inputs.engine-branch }} https://github.com/jcfain/XTEngine.git ../XTEngine
+        run: |
+          git clone --depth 1 --branch ${{ inputs.engine-branch }} https://github.com/jcfain/XTEngine.git ../XTEngine
+          # Provenance: log the EXACT commits this build is made from. The
+          # XTEngine clone prints no SHA, so without this the engine commit is
+          # invisible in the log (this is what made the #113 miss hard to spot).
+          echo "=== BUILD PROVENANCE ==="
+          echo "XTPlayer: $(git rev-parse HEAD)"
+          echo "XTEngine: $(git -C ../XTEngine rev-parse HEAD)"
+          git -C ../XTEngine log -1 --format='  XTEngine %h%n  subject: %s%n  author:  %an%n  date:    %ci'
       - name: Restore CI-built web bundle
         uses: actions/download-artifact@v4
         with:
@@ -1292,7 +1316,15 @@ jobs:
         with:
           ref: ${{ inputs.player-branch }}
       - name: Clone XTEngine (sibling of the workspace, as the .pro files expect)
-        run: git clone --depth 1 --branch ${{ inputs.engine-branch }} https://github.com/jcfain/XTEngine.git ../XTEngine
+        run: |
+          git clone --depth 1 --branch ${{ inputs.engine-branch }} https://github.com/jcfain/XTEngine.git ../XTEngine
+          # Provenance: log the EXACT commits this build is made from. The
+          # XTEngine clone prints no SHA, so without this the engine commit is
+          # invisible in the log (this is what made the #113 miss hard to spot).
+          echo "=== BUILD PROVENANCE ==="
+          echo "XTPlayer: $(git rev-parse HEAD)"
+          echo "XTEngine: $(git -C ../XTEngine rev-parse HEAD)"
+          git -C ../XTEngine log -1 --format='  XTEngine %h%n  subject: %s%n  author:  %an%n  date:    %ci'
       - name: Restore CI-built web bundle
         uses: actions/download-artifact@v4
         with:
