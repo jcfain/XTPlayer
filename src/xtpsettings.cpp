@@ -7,6 +7,17 @@ const int XTPSettings::XTPVersionMinor = SettingsHandler::XTEVersionMinor;
 const int XTPSettings::XTPVersionRevision = SettingsHandler::XTEVersionRevision;
 const QString XTPSettings::XTPBuildTimeStamp = SettingsHandler::buildTimeStampFromMacros(__DATE__, __TIME__);
 const QString XTPSettings::XTPVersionTimeStamp = QString(XTPVersion +" %1").arg(XTPBuildTimeStamp);
+// XTP_COMMIT / XTP_COMMIT_DATE are stamped by CI with the exact git commit the
+// player was built from (SHA + author date), shown in the About dialog.
+// Local/dev builds leave them unset -> "unknown".
+#ifndef XTP_COMMIT
+#define XTP_COMMIT "unknown"
+#endif
+#ifndef XTP_COMMIT_DATE
+#define XTP_COMMIT_DATE "unknown"
+#endif
+const QString XTPSettings::XTPCommit = QString::fromUtf8(XTP_COMMIT);
+const QString XTPSettings::XTPCommitDate = QString::fromUtf8(XTP_COMMIT_DATE);
 
 XTPSettings::XTPSettings() {}
 

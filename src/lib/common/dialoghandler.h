@@ -23,7 +23,7 @@ public:
     static void DialogClose();
     static void Loading(QWidget* parent, QString message);
     static void LoadingClose();
-    static void ShowAboutDialog(QWidget* parent, QString XTPVersion, QString XTEVersion, QString selectedTCodeVersion);
+    static void ShowAboutDialog(QWidget* parent, QString XTPVersion, QString XTEVersion, QString selectedTCodeVersion, QString XTPCommit, QString XTECommit);
     static PasswordResponse checkPass(QWidget* parent, QString currentPassword);
     static QString passwordSetWizard(QWidget* parent, QString currentPassword, bool* okOut);
 

@@ -2502,7 +2502,9 @@ void MainWindow::on_input_device_connectionChanged(ConnectionChangedSignal event
 
 void MainWindow::on_actionAbout_triggered()
 {
-    DialogHandler::ShowAboutDialog(this, XTPSettings::XTPVersionTimeStamp, SettingsHandler::XTEVersionTimeStamp, TCodeChannelLookup::getSelectedTCodeVersionName());
+    DialogHandler::ShowAboutDialog(this, XTPSettings::XTPVersionTimeStamp, SettingsHandler::XTEVersionTimeStamp, TCodeChannelLookup::getSelectedTCodeVersionName(),
+                                   XTPSettings::XTPCommit + " (" + XTPSettings::XTPCommitDate + ")",
+                                   SettingsHandler::XTECommit + " (" + SettingsHandler::XTECommitDate + ")");
 }
 
 void MainWindow::on_actionDonate_triggered()

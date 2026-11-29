@@ -142,7 +142,7 @@ void DialogHandler::DialogRejected()
     DialogClose();
 }
 
-void DialogHandler::ShowAboutDialog(QWidget* parent, QString XTPVersion, QString XTEVersion, QString selectedTCodeVersion)
+void DialogHandler::ShowAboutDialog(QWidget* parent, QString XTPVersion, QString XTEVersion, QString selectedTCodeVersion, QString XTPCommit, QString XTECommit)
 {
     //<a href="https://www.vecteezy.com/free-vector/media-player-icons">Media Player Icons Vectors by Vecteezy</a>
     QGridLayout layout;
@@ -150,6 +150,8 @@ void DialogHandler::ShowAboutDialog(QWidget* parent, QString XTPVersion, QString
     copyright.setText("<b>XTPlayer v"+ XTPVersion
                       + "</b><br><b>XTEngine v" + XTEVersion
                       + "</b><br>" + selectedTCodeVersion
+                      + "<br>XTPlayer commit: " + XTPCommit
+                      + "<br>XTEngine commit: " + XTECommit
                       + "<br>"
                                                 "Copyright 2026 Jason C. Fain<br>"
                                                 "XTPlayer: <a href='https://github.com/jcfain/XTPlayer'>https://github.com/jcfain/XTPlayer</a><br>"

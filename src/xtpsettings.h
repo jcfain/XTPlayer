@@ -14,6 +14,8 @@ public:
     static const QString XTPVersion;
     static const QString XTPBuildTimeStamp;
     static const QString XTPVersionTimeStamp;
+    static const QString XTPCommit;
+    static const QString XTPCommitDate;
     static const int XTPVersionMajor;
     static const int XTPVersionMinor;
     static const int XTPVersionRevision;

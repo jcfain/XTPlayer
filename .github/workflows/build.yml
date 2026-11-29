@@ -213,15 +213,19 @@ jobs:
 
       - name: Build XTEngine
         run: |
+          XTE_COMMIT=$(git -C ../XTEngine rev-parse HEAD)
+          XTE_COMMIT_DATE=$(git -C ../XTEngine log -1 --format=%cs)
           mkdir -p ../XTEngine/build-release
           cd ../XTEngine/build-release
-          "${QT_DIR}/bin/qmake" ../src/XTEngine.pro CONFIG+=release
+          "${QT_DIR}/bin/qmake" ../src/XTEngine.pro CONFIG+=release "XTE_COMMIT=${XTE_COMMIT}" "XTE_COMMIT_DATE=${XTE_COMMIT_DATE}"
           make -j"$(nproc)"
       - name: Build XTPlayer
         run: |
+          XTP_COMMIT=$(git rev-parse HEAD)
+          XTP_COMMIT_DATE=$(git log -1 --format=%cs)
           mkdir -p build-release
           cd build-release
-          "${QT_DIR}/bin/qmake" ../src/XTPlayer.pro CONFIG+=release
+          "${QT_DIR}/bin/qmake" ../src/XTPlayer.pro CONFIG+=release "XTP_COMMIT=${XTP_COMMIT}" "XTP_COMMIT_DATE=${XTP_COMMIT_DATE}"
           make -j"$(nproc)"
           # Generate .qm translation files (qmake lrelease rule may not run)
           mkdir -p release/translations
@@ -625,6 +629,8 @@ jobs:
             || { echo "ERROR: qmake resolved Qt root as ${_qt_prefix}, expected ${GITHUB_WORKSPACE}/qt6-cross"; exit 1; }
       - name: Cross-build XTEngine
         run: |
+          XTE_COMMIT=$(git -C ../XTEngine rev-parse HEAD)
+          XTE_COMMIT_DATE=$(git -C ../XTEngine log -1 --format=%cs)
           mkdir -p ../XTEngine/build-release
           cd ../XTEngine/build-release
           "${GITHUB_WORKSPACE}/qt6-cross/bin/qmake" \
@@ -633,7 +639,7 @@ jobs:
             QMAKE_CXX=aarch64-linux-gnu-g++ \
             QMAKE_LINK=aarch64-linux-gnu-g++ \
             QMAKE_LINK_SHLIB=aarch64-linux-gnu-g++ \
-            ../src/XTEngine.pro CONFIG+=release
+            ../src/XTEngine.pro CONFIG+=release "XTE_COMMIT=${XTE_COMMIT}" "XTE_COMMIT_DATE=${XTE_COMMIT_DATE}"
           # qmake is done - swap qt6-cross/lib from the host runtime closure
           # (qmake's prefix source) to the AARCH64 libs (the link input): the
           # .pri files reference <prefix>/lib/libQt6*.so, so the link needs
@@ -647,6 +653,8 @@ jobs:
           # the prefix source) - restore it from the saved host-lib.
           rm -rf "${GITHUB_WORKSPACE}/qt6-cross/lib"
           cp -a "${GITHUB_WORKSPACE}/qt6-cross/host-lib" "${GITHUB_WORKSPACE}/qt6-cross/lib"
+          XTP_COMMIT=$(git rev-parse HEAD)
+          XTP_COMMIT_DATE=$(git log -1 --format=%cs)
           mkdir -p build-release
           cd build-release
           "${GITHUB_WORKSPACE}/qt6-cross/bin/qmake" \
@@ -655,7 +663,7 @@ jobs:
             QMAKE_CXX=aarch64-linux-gnu-g++ \
             QMAKE_LINK=aarch64-linux-gnu-g++ \
             QMAKE_LINK_SHLIB=aarch64-linux-gnu-g++ \
-            ../src/XTPlayer.pro CONFIG+=release
+            ../src/XTPlayer.pro CONFIG+=release "XTP_COMMIT=${XTP_COMMIT}" "XTP_COMMIT_DATE=${XTP_COMMIT_DATE}"
           # Swap back to the aarch64 libs for the link.
           rm -rf "${GITHUB_WORKSPACE}/qt6-cross/lib"
           ln -sfn "${QT_DIR}/lib" "${GITHUB_WORKSPACE}/qt6-cross/lib"
@@ -1106,9 +1114,11 @@ jobs:
       - name: Build XTEngine
         run: |
           export PATH="$QT_DIR/bin:$MINGW_PREFIX/bin:$PATH"
+          XTE_COMMIT=$(git -C ../XTEngine rev-parse HEAD)
+          XTE_COMMIT_DATE=$(git -C ../XTEngine log -1 --format=%cs)
           mkdir -p ../XTEngine/build-release
           cd ../XTEngine/build-release
-          qmake ../src/XTEngine.pro CONFIG+=release
+          qmake ../src/XTEngine.pro CONFIG+=release "XTE_COMMIT=${XTE_COMMIT}" "XTE_COMMIT_DATE=${XTE_COMMIT_DATE}"
           # qmake (run under Git Bash) stamps the build dir into the Makefile's
           # DLL target + -o flag as a POSIX path (/D/a/...). mingw32-make and
           # the NATIVE linker do NOT MSYS2-convert that leading slash, so the
@@ -1164,9 +1174,11 @@ jobs:
           # missing (the link error for it is otherwise cryptic).
           { test -f ../XTEngine/build-release/release/libxtengine.a || test -f ../XTEngine/build-release/release/libxtengine.dll.a; } \
             || { echo "ERROR: XTEngine import library missing:"; ls -la ../XTEngine/build-release/release/; exit 1; }
+          XTP_COMMIT=$(git rev-parse HEAD)
+          XTP_COMMIT_DATE=$(git log -1 --format=%cs)
           mkdir -p build-release
           cd build-release
-          qmake ../src/XTPlayer.pro CONFIG+=release
+          qmake ../src/XTPlayer.pro CONFIG+=release "XTP_COMMIT=${XTP_COMMIT}" "XTP_COMMIT_DATE=${XTP_COMMIT_DATE}"
           # Same POSIX->Windows drive-prefix rewrite as the engine build (see
           # there): without it the native linker writes the exe to D:\D\a\...
           sed -i 's|/D/a/|D:/a/|g' Makefile Makefile.Release Makefile.Debug 2>/dev/null || true
@@ -1391,15 +1403,19 @@ jobs:
 
       - name: Build XTEngine (universal)
         run: |
+          XTE_COMMIT=$(git -C ../XTEngine rev-parse HEAD)
+          XTE_COMMIT_DATE=$(git -C ../XTEngine log -1 --format=%cs)
           mkdir -p ../XTEngine/build-release
           cd ../XTEngine/build-release
-          "${QT_DIR}/bin/qmake" ../src/XTEngine.pro CONFIG+=release
+          "${QT_DIR}/bin/qmake" ../src/XTEngine.pro CONFIG+=release "XTE_COMMIT=${XTE_COMMIT}" "XTE_COMMIT_DATE=${XTE_COMMIT_DATE}"
           make -j"$(sysctl -n hw.ncpu)"
       - name: Build XTPlayer (universal)
         run: |
+          XTP_COMMIT=$(git rev-parse HEAD)
+          XTP_COMMIT_DATE=$(git log -1 --format=%cs)
           mkdir -p build-release
           cd build-release
-          "${QT_DIR}/bin/qmake" ../src/XTPlayer.pro CONFIG+=release
+          "${QT_DIR}/bin/qmake" ../src/XTPlayer.pro CONFIG+=release "XTP_COMMIT=${XTP_COMMIT}" "XTP_COMMIT_DATE=${XTP_COMMIT_DATE}"
           make -j"$(sysctl -n hw.ncpu)"
           # Generate .qm translation files (qmake lrelease rule may not run)
           mkdir -p release/translations
