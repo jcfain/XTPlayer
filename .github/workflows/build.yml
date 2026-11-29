@@ -1213,16 +1213,29 @@ jobs:
           cp "$CODEC_PREFIX/bin/avcodec-63.dll" "$CODEC_PREFIX/bin/avformat-63.dll" \
              "$CODEC_PREFIX/bin/avutil-61.dll" "$CODEC_PREFIX/bin/swscale-10.dll" \
              "$CODEC_PREFIX/bin/swresample-7.dll" "$STAGING/"
-          # meson (gcc cross) names the DLL libdav1d.dll in bin/ (the import
-          # lib in lib/ embeds that name, so avcodec-63.dll imports
-          # "libdav1d.dll" - it must keep the lib prefix); CMake (aom)
-          # installs aom.dll into bin/ too.
+          # meson (gcc cross) names the dav1d DLL libdav1d.dll in bin/ (the
+          # import lib in lib/ embeds that name, so avcodec-63.dll imports
+          # "libdav1d.dll" - it must keep the lib prefix); CMake (MinGW)
+          # likewise names the aom DLL libaom.dll (lib prefix) and its
+          # import lib embeds that name, so avcodec-63.dll imports
+          # "libaom.dll". A missing aom DLL is FATAL at runtime:
+          # LoadLibrary(avcodec-63.dll) fails to resolve it -> XTEngine logs
+          # "FFmpeg library not found" and the Qt FFmpeg plugin never loads
+          # (no video playback) - hard-fail here instead of shipping it.
           if [ -f "$CODEC_PREFIX/bin/libdav1d.dll" ]; then
             cp "$CODEC_PREFIX/bin/libdav1d.dll" "$STAGING/"
           else
             cp "$CODEC_PREFIX/bin/dav1d.dll" "$STAGING/"
           fi
-          [ -f "$CODEC_PREFIX/bin/aom.dll" ] && cp "$CODEC_PREFIX/bin/aom.dll" "$STAGING/" || true
+          if [ -f "$CODEC_PREFIX/bin/libaom.dll" ]; then
+            cp "$CODEC_PREFIX/bin/libaom.dll" "$STAGING/"
+          elif [ -f "$CODEC_PREFIX/bin/aom.dll" ]; then
+            cp "$CODEC_PREFIX/bin/aom.dll" "$STAGING/"
+          else
+            echo "ERROR: aom DLL (libaom.dll/aom.dll) missing from ${CODEC_PREFIX}/bin"
+            ls -la "$CODEC_PREFIX/bin/"
+            exit 1
+          fi
           # Zip with contents at the zip root (like the 7z releases).
           # The runner's tar (via Git Bash) is GNU tar, which CANNOT write
           # zip archives: "-a -cf x.zip" produced a plain tar named .zip
@@ -1234,6 +1247,16 @@ jobs:
           # Fail loudly if the archive is unreadable (guards against the
           # tar-not-zip regression above).
           "/c/Program Files/7-Zip/7z.exe" l "../XTPlayer-${{ inputs.version }}_Win_x86_64.zip" > /dev/null
+          # Guard: the archive must contain the full FFmpeg runtime closure.
+          # A missing codec DLL (e.g. libaom.dll) is invisible until runtime:
+          # LoadLibrary(avcodec-63.dll) fails -> "FFmpeg library not found"
+          # and the Qt FFmpeg plugin never loads (no video playback).
+          _ziplist="$("/c/Program Files/7-Zip/7z.exe" l "../XTPlayer-${{ inputs.version }}_Win_x86_64.zip")"
+          for _dll in avcodec-63.dll avformat-63.dll avutil-61.dll swscale-10.dll swresample-7.dll libdav1d.dll libaom.dll ffmpegmediaplugin.dll; do
+            echo "$_ziplist" | grep -q "${_dll}" \
+              || { echo "ERROR: ${_dll} missing from the zip"; echo "$_ziplist" | grep -iE 'aom|dav1d|avcodec|multimedia' || true; exit 1; }
+          done
+          echo "OK: zip contains the full FFmpeg runtime closure"
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:

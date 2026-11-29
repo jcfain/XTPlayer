@@ -8,10 +8,12 @@
 # cross compiler, so the DLLs match the app's ABI.
 #
 # Produces avcodec-63.dll, avformat-63.dll, avutil-61.dll, swscale-10.dll,
-# swresample-7.dll + libdav1d.dll + aom.dll (all in $CODEC_PREFIX/bin - meson
-# and CMake install Windows DLLs into bindir; import libs + .pc files go to
-# $CODEC_PREFIX/lib). Note: meson+gcc names the dav1d DLL libdav1d.dll and
-# the import lib embeds that name, so avcodec-63.dll imports "libdav1d.dll".
+# swresample-7.dll + libdav1d.dll + libaom.dll (all in $CODEC_PREFIX/bin -
+# meson and CMake install Windows DLLs into bindir; import libs + .pc files
+# go to $CODEC_PREFIX/lib). Note: meson+gcc names the dav1d DLL libdav1d.dll
+# and CMake+MinGW names the aom DLL libaom.dll (lib prefix), and the import
+# libs embed those names, so avcodec-63.dll imports "libdav1d.dll" and
+# "libaom.dll" - the DLLs must keep the lib prefix at runtime.
 # Drop them NEXT TO XTPlayer.exe: the Windows DLL search
 # finds the exe directory first, so they replace the AV1-less FFmpeg DLLs
 # bundled by Qt automatically (no launcher needed; absent DLLs = old
@@ -206,7 +208,10 @@ fi
 # ---------------------------------------------------------------------------
 # aom (cross, CMake MinGW Makefiles)
 # ---------------------------------------------------------------------------
-if [ ! -f "${CODEC_PREFIX}/bin/aom.dll" ]; then
+# CMake+MinGW names the aom DLL libaom.dll (lib prefix) and installs it into
+# BINDIR; the import lib libaom.dll.a embeds that name, so avcodec-63.dll
+# imports "libaom.dll" - the DLL must keep the lib prefix at runtime.
+if [ ! -f "${CODEC_PREFIX}/bin/libaom.dll" ] && [ ! -f "${CODEC_PREFIX}/bin/aom.dll" ]; then
     echo "==> Building aom ${AOM_TAG} (${XP})"
     if [ ! -d "${AOM_SRC}/.git" ]; then
         git clone --depth 1 --branch "${AOM_TAG}" \
@@ -222,6 +227,15 @@ if [ ! -f "${CODEC_PREFIX}/bin/aom.dll" ]; then
         -DCMAKE_INSTALL_PREFIX="${CODEC_PREFIX}"
     cmake --build "${WORKDIR}/aom-build" -j"${JOBS}"
     cmake --install "${WORKDIR}/aom-build"
+    # Fallback: if the DLL landed in lib/ (older CMake layout), copy it to
+    # bin/ so verify + packaging have one canonical location. Print the
+    # layout for diagnostics.
+    for _dll in libaom.dll aom.dll; do
+        if [ ! -f "${CODEC_PREFIX}/bin/${_dll}" ] && [ -f "${CODEC_PREFIX}/lib/${_dll}" ]; then
+            cp "${CODEC_PREFIX}/lib/${_dll}" "${CODEC_PREFIX}/bin/"
+        fi
+    done
+    echo "==> ${CODEC_PREFIX}/bin: $(ls "${CODEC_PREFIX}/bin" 2>/dev/null | tr '\n' ' ')"
     # aom's CMake install doesn't ship a usable aom.pc for our prefix;
     # write one (FFmpeg's configure finds aom via pkg-config).
     mkdir -p "${CODEC_PREFIX}/lib/pkgconfig"
@@ -308,6 +322,15 @@ if [ -f "${CODEC_PREFIX}/bin/libdav1d.dll" ]; then
     echo "OK: dav1d DLL: ${CODEC_PREFIX}/bin/libdav1d.dll"
 elif [ ! -f "${CODEC_PREFIX}/bin/dav1d.dll" ]; then
     echo "ERROR: dav1d DLL (libdav1d.dll/dav1d.dll) missing from ${CODEC_PREFIX}/bin (layout printed above)"
+    exit 1
+fi
+# aom: avcodec-63.dll imports the aom DLL (name per the import lib:
+# libaom.dll). A missing aom DLL makes LoadLibrary(avcodec-63.dll) fail at
+# runtime -> "FFmpeg library not found" + the Qt FFmpeg plugin won't load.
+if [ -f "${CODEC_PREFIX}/bin/libaom.dll" ]; then
+    echo "OK: aom DLL: ${CODEC_PREFIX}/bin/libaom.dll"
+elif [ ! -f "${CODEC_PREFIX}/bin/aom.dll" ]; then
+    echo "ERROR: aom DLL (libaom.dll/aom.dll) missing from ${CODEC_PREFIX}/bin (layout printed above)"
     exit 1
 fi
 echo "==> Done. Codec DLLs in ${CODEC_PREFIX}/bin"
