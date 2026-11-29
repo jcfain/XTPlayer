@@ -1183,9 +1183,9 @@ jobs:
           cp -r build-release/release/. "$STAGING/"
           cp ../XTEngine/build-release/release/XTEngine.dll "$STAGING/"
           # Belt-and-braces: strip any build artifacts that may have landed in
-          # release/ (OBJECTS_DIR in the .pro keeps them out, but a reused
-          # local build dir could still carry them) plus the stray plugin
-          # category dir and any nested themes copy.
+          # release/ (qmake's default keeps objects/moc/rcc/uic in the build
+          # root, not release/, but a reused local build dir could still carry
+          # them) plus the stray plugin category dir and any nested themes copy.
           find "$STAGING" -maxdepth 1 -type f \( -name '*.o' -o -name '*.cpp' \) -delete
           rm -rf "$STAGING/multimedia" "$STAGING/themes/themes"
           # Qt DLLs + plugins (same as win_release_deploy-release.bat)

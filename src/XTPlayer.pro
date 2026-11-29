@@ -129,17 +129,13 @@ CONFIG(debug, debug|release) {
     DESTDIR = $$shell_path($$OUT_PWD/release)
     LIBS += -L$$PWD/../../XTEngine/build-release/release -lxtengine
 }
-# Keep build artifacts OUT of $$DESTDIR (release/): qmake's default puts object
-# files AND moc/rcc/uic generated sources (qrc_*.cpp, moc_*.cpp, ...) in the
-# target dir, and the Windows package ships $$DESTDIR wholesale - that added
-# ~16 MB of build cruft to the zip. Point them at the build root (OUT_PWD)
-# instead - a plain dir that already exists, so no mkdir is needed and the
-# package (which ships only release/) stays clean. shell_path() (like DESTDIR
-# above) makes it a native path on Windows / a no-op on Linux.
-OBJECTS_DIR = $$shell_path($$OUT_PWD)
-MOC_DIR     = $$shell_path($$OUT_PWD)
-RCC_DIR     = $$shell_path($$OUT_PWD)
-UI_DIR      = $$shell_path($$OUT_PWD)
+# NOTE: do NOT set OBJECTS_DIR/MOC_DIR/RCC_DIR/UI_DIR here. qmake's default
+# already puts object files and moc/rcc/uic generated sources in the build
+# root (OUT_PWD), NOT in $$DESTDIR (release/) - which is what gets shipped.
+# An ABSOLUTE OBJECTS_DIR (e.g. $$shell_path($$OUT_PWD)) breaks qmake on
+# Windows: createResponseFile() prepends output_dir to OBJECTS_DIR, so an
+# absolute path doubles up ("D:/a/.../build-release/D:/a/.../build-release/
+# object_script...") and qmake exits 1. Leave them at the default.
 INCLUDEPATH += $$PWD/../../XTEngine/src
 DEPENDPATH += $$PWD/../../XTEngine/src
 
