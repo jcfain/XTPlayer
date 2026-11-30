@@ -178,6 +178,14 @@ jobs:
           repository: pumphaus/qtgamepadlegacy
           ref: ${{ env.GAMEPADLEGACY_REF }}
           path: qtgamepadlegacy
+      - name: Apply local QtGamepadLegacy patches
+        run: |
+          # pumphaus/qtgamepadlegacy is not ours, so the evdev hotplug fix
+          # (udev-independent poll fallback for plug/unplug) is applied as a
+          # patch on top of the pinned upstream commit (see patches/). The
+          # evdev backend is Linux-only, so this only affects the Linux jobs.
+          cd qtgamepadlegacy
+          git apply --verbose ../patches/qtgamepadlegacy-evdev-hotplug.patch
       - name: Build + install QtGamepadLegacy into the Qt tree
         run: |
           cmake -S qtgamepadlegacy -B qtgamepadlegacy/build \
@@ -548,6 +556,14 @@ jobs:
           repository: pumphaus/qtgamepadlegacy
           ref: ${{ env.GAMEPADLEGACY_REF }}
           path: qtgamepadlegacy
+      - name: Apply local QtGamepadLegacy patches
+        run: |
+          # pumphaus/qtgamepadlegacy is not ours, so the evdev hotplug fix
+          # (udev-independent poll fallback for plug/unplug) is applied as a
+          # patch on top of the pinned upstream commit (see patches/). The
+          # evdev backend is Linux-only, so this only affects the Linux jobs.
+          cd qtgamepadlegacy
+          git apply --verbose ../patches/qtgamepadlegacy-evdev-hotplug.patch
       - name: Cross-build + install QtGamepadLegacy
         run: |
           # QT_HOST_PATH must be the HOST (x86_64) Qt: the build runs

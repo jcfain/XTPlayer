@@ -1,0 +1,137 @@
+diff --git a/src/plugins/gamepads/evdev/qevdevgamepadbackend.cpp b/src/plugins/gamepads/evdev/qevdevgamepadbackend.cpp
+index 079cc19..3002911 100644
+--- a/src/plugins/gamepads/evdev/qevdevgamepadbackend.cpp
++++ b/src/plugins/gamepads/evdev/qevdevgamepadbackend.cpp
+@@ -41,6 +41,8 @@ QT_WARNING_DISABLE_GCC("-Wmaybe-uninitialized") // GCC warnings don't make sense
+ #include <QtCore/QSocketNotifier>
+ #include <QtCore/QLoggingCategory>
+ #include <QtCore/QVariant>
++#include <QtCore/QTimer>
++#include <QtCore/QSet>
+ #include <QtDeviceDiscoverySupport/private/qdevicediscovery_p.h>
+ #include <QtCore/private/qcore_unix_p.h>
+ #include <linux/input.h>
+@@ -117,6 +119,8 @@ QVariantMap QEvdevGamepadDevice::EvdevAxisInfo::dataToSave() const
+ }
+ 
+ QEvdevGamepadBackend::QEvdevGamepadBackend()
++    : m_discovery(nullptr)
++    , m_scanTimer(nullptr)
+ {
+ }
+ 
+@@ -137,8 +141,18 @@ bool QEvdevGamepadBackend::start()
+             connect(m_discovery, SIGNAL(deviceRemoved(QString)), this, SLOT(handleRemovedDevice(QString)));
+         } else {
+             qWarning("No device specified, set QT_GAMEPAD_DEVICE");
+-            return false;
+         }
++
++        // udev-independent hotplug fallback: the udev netlink monitor does not
++        // reliably deliver add/remove events in every environment (notably
++        // AppImages on SBCs), which leaves the manager's device list frozen
++        // after the initial scan. Periodically re-run the udev enumeration to
++        // reconcile the device list so plug/unplug is still detected. Idempotent
++        // with the udev event path above.
++        m_scanTimer = new QTimer(this);
++        connect(m_scanTimer, &QTimer::timeout, this, &QEvdevGamepadBackend::scanDevices);
++        m_scanTimer->start(1000);
++        scanDevices();
+     } else {
+         qCDebug(lcEGB) << "Using device" << device;
+         m_devices.append(newDevice(device));
+@@ -198,17 +212,66 @@ bool QEvdevGamepadBackend::setCancelConfigureButton(int deviceId, QGamepadManage
+ void QEvdevGamepadBackend::stop()
+ {
+     qCDebug(lcEGB) << "stop";
++    if (m_scanTimer) {
++        m_scanTimer->stop();
++        m_scanTimer->deleteLater();
++        m_scanTimer = nullptr;
++    }
+     qDeleteAll(m_devices);
+     m_devices.clear();
+ }
+ 
++void QEvdevGamepadBackend::scanDevices()
++{
++    // Reconcile the tracked devices against the current set of connected
++    // joysticks. This is the udev-independent hotplug fallback (see start()):
++    // the udev netlink monitor does not reliably deliver add/remove events in
++    // every environment (notably AppImages on SBCs), which leaves the manager's
++    // device list frozen after the initial scan. Re-running the enumeration
++    // here reads udev's current state directly, so plug/unplug is still
++    // detected. Idempotent with the udev event path.
++    if (!m_discovery)
++        return;
++    const QStringList devices = m_discovery->scanConnectedDevices();
++    QSet<QByteArray> present;
++    for (const QString &dev : devices)
++        present.insert(dev.toUtf8());
++
++    // Add devices that appeared since the last scan.
++    for (const QByteArray &dev : present) {
++        bool found = false;
++        for (QEvdevGamepadDevice *d : std::as_const(m_devices))
++            if (d->deviceName() == dev) {
++                found = true;
++                break;
++            }
++        if (!found) {
++            qCDebug(lcEGB) << "Poll: connected device" << dev;
++            m_devices.append(newDevice(dev));
++        }
++    }
++
++    // Remove devices that disappeared.
++    for (int i = m_devices.count() - 1; i >= 0; --i) {
++        if (!present.contains(m_devices[i]->deviceName())) {
++            qCDebug(lcEGB) << "Poll: disconnected device" << m_devices[i]->deviceName();
++            delete m_devices[i];
++            m_devices.removeAt(i);
++        }
++    }
++}
++
+ void QEvdevGamepadBackend::handleAddedDevice(const QString &device)
+ {
+     // This does not imply that an actual controller is connected.
+     // When connecting the wireless receiver 4 devices will show up right away.
+     // Therefore gamepadAdded() will be emitted only later, when something is read.
+     qCDebug(lcEGB) << "Connected device" << device;
+-    m_devices.append(newDevice(device.toUtf8()));
++    const QByteArray dev = device.toUtf8();
++    for (QEvdevGamepadDevice *d : std::as_const(m_devices))
++        if (d->deviceName() == dev)
++            return; // already tracked (e.g. added by the poll fallback)
++    m_devices.append(newDevice(dev));
+ }
+ 
+ void QEvdevGamepadBackend::handleRemovedDevice(const QString &device)
+diff --git a/src/plugins/gamepads/evdev/qevdevgamepadbackend_p.h b/src/plugins/gamepads/evdev/qevdevgamepadbackend_p.h
+index 0eb581b..e4db711 100644
+--- a/src/plugins/gamepads/evdev/qevdevgamepadbackend_p.h
++++ b/src/plugins/gamepads/evdev/qevdevgamepadbackend_p.h
+@@ -48,6 +48,7 @@ QT_BEGIN_NAMESPACE
+ 
+ class QSocketNotifier;
+ class QDeviceDiscovery;
++class QTimer;
+ class QEvdevGamepadBackend;
+ 
+ class QEvdevGamepadDevice : public QObject
+@@ -124,12 +125,14 @@ public:
+ private slots:
+     void handleAddedDevice(const QString &device);
+     void handleRemovedDevice(const QString &device);
++    void scanDevices();
+ 
+ private:
+     QEvdevGamepadDevice *newDevice(const QByteArray &device);
+     QEvdevGamepadDevice *device(int deviceId);
+ 
+     QDeviceDiscovery *m_discovery;
++    QTimer *m_scanTimer;
+     QList<QEvdevGamepadDevice *> m_devices;
+ };
+ 
