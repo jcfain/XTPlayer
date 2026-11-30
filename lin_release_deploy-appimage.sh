@@ -184,6 +184,23 @@ fi
 # read -p "Press Enter to continue" </dev/tty
 # --- end webp imageformat plugin check -------------------------------------
 
+# --- Ensure the evdev gamepad backend plugin is bundled --------------------
+# The Qt Gamepad (legacy) evdev backend plugin (plugins/legacygamepads/
+# libevdevgamepad.so) is loaded at runtime via QFactoryLoader, so linuxdeploy
+# never deploys it. Without it the gamepad is never detected even though
+# libQt6GamepadLegacy.so.6 is bundled. Copy it into the appDir so it gets
+# bundled.
+QT_GAMEPAD_PLUGIN_DIR="${qtGccDirectory}/plugins/legacygamepads"
+if [ -d "${QT_GAMEPAD_PLUGIN_DIR}" ]; then
+    mkdir -p "${appDir}/usr/plugins/legacygamepads" || { echo 'Make legacygamepads dir failed' ; exit 1; }
+    cp -f "${QT_GAMEPAD_PLUGIN_DIR}/"*.so "${appDir}/usr/plugins/legacygamepads/" || { echo 'Copy libevdevgamepad.so failed' ; exit 1; }
+    echo "Bundled evdev gamepad plugin from ${QT_GAMEPAD_PLUGIN_DIR}"
+else
+    echo "WARNING: legacygamepads plugin dir not found in ${QT_GAMEPAD_PLUGIN_DIR}."
+    echo "         Gamepad will not work in the AppImage."
+fi
+# --- end evdev gamepad plugin check ----------------------------------------
+
 #export GSTREAMER_INCLUDE_BAD_PLUGINS="1"
 #--plugin gstreamer 
 "${linuxdeployBinary}" --appdir "${appDir}" --executable "${xtplayerLocation}"/XTPlayer --plugin qt --output appimage --icon-file "${xtplayerLocation}"/XTPlayer.png --desktop-file "${xtplayerLocation}"/XTPlayer.desktop || { echo 'Deploy failed' ; exit 1; }

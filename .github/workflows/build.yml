@@ -264,6 +264,13 @@ jobs:
           # bundle on the other platforms).
           mkdir -p "${APPDIR}/usr/plugins/imageformats"
           cp -f "${QT_DIR}/plugins/imageformats/"*.so "${APPDIR}/usr/plugins/imageformats/"
+          # Gamepad backend plugin (evdev): loaded at runtime via QFactoryLoader
+          # from plugins/legacygamepads, so linuxdeploy never deploys it (same
+          # class as the imageformats plugins above). Pre-stage it from the Qt
+          # tree - without it the gamepad is never detected even though
+          # libQt6GamepadLegacy.so.6 is bundled.
+          mkdir -p "${APPDIR}/usr/plugins/legacygamepads"
+          cp -f "${QT_DIR}/plugins/legacygamepads/"*.so "${APPDIR}/usr/plugins/legacygamepads/"
           # glibc compatibility guard (same as lin_release_deploy-appimage.sh)
           _codec_lib="${APPDIR}/usr/lib/$(ls "${APPDIR}/usr/lib" | grep '^libavcodec.so.63' | head -1)"
           _need_glibc="$(objdump -T "${_codec_lib}" 2>/dev/null | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sed 's/GLIBC_//' | sort -Vu | tail -1)"
@@ -280,6 +287,11 @@ jobs:
           # without it) - hard-fail if the Qt tree lacks the plugin.
           test -f "${APPDIR}/usr/plugins/imageformats/libqwebp.so" \
             || { echo "ERROR: libqwebp.so missing from the Qt tree"; exit 1; }
+          # evdev gamepad backend is required for gamepad support - hard-fail
+          # if the Qt tree lacks the plugin (a missing plugin was only found
+          # on-device otherwise).
+          test -f "${APPDIR}/usr/plugins/legacygamepads/libevdevgamepad.so" \
+            || { echo "ERROR: libevdevgamepad.so missing from the Qt tree"; exit 1; }
           test -f "${QT_DIR}/plugins/platforms/libqxcb.so" \
             && echo "OK: libqxcb.so present in the Qt tree" \
             || { echo "ERROR: libqxcb.so missing from ${QT_DIR}/plugins/platforms"; exit 1; }
@@ -701,12 +713,24 @@ jobs:
           # bundle on the other platforms).
           mkdir -p "${APPDIR}/usr/plugins/imageformats"
           cp -f "${QT_DIR}/plugins/imageformats/"*.so "${APPDIR}/usr/plugins/imageformats/"
+          # Gamepad backend plugin (evdev): loaded at runtime via QFactoryLoader
+          # from plugins/legacygamepads, so linuxdeploy never deploys it (same
+          # class as the imageformats plugins above). Pre-stage it from the Qt
+          # tree - without it the gamepad is never detected even though
+          # libQt6GamepadLegacy.so.6 is bundled.
+          mkdir -p "${APPDIR}/usr/plugins/legacygamepads"
+          cp -f "${QT_DIR}/plugins/legacygamepads/"*.so "${APPDIR}/usr/plugins/legacygamepads/"
           # webp is required for image thumbs (the app falls back to jpg
           # without it) - hard-fail if the Qt tree lacks the plugin
           # (same guard as the x86_64 job; a missing webp was only found
           # on-device otherwise).
           test -f "${APPDIR}/usr/plugins/imageformats/libqwebp.so" \
             || { echo "ERROR: libqwebp.so missing from the Qt tree"; exit 1; }
+          # evdev gamepad backend is required for gamepad support - hard-fail
+          # if the Qt tree lacks the plugin (a missing plugin was only found
+          # on-device otherwise).
+          test -f "${APPDIR}/usr/plugins/legacygamepads/libevdevgamepad.so" \
+            || { echo "ERROR: libevdevgamepad.so missing from the Qt tree"; exit 1; }
           # (The Qt dep closure is staged below - the host ldd can't trace
           # aarch64 deps, so the qt plugin needs the libs present by
           # filename; plugins/QML/translations still come from the REAL
