@@ -29,6 +29,11 @@ on:
         description: 'XTPlayer branch to build'
         required: true
         type: string
+      player-sha:
+        description: 'Exact XTPlayer commit to build (empty = tip of player-branch)'
+        required: false
+        type: string
+        default: ''
       engine-branch:
         description: 'XTEngine branch to build against'
         required: true
@@ -117,7 +122,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: jcfain/XTPlayer
-          ref: ${{ inputs.player-branch }}
+          ref: ${{ inputs.player-sha != '' && inputs.player-sha || inputs.player-branch }}
           path: XTPlayer
       - name: Verify version input matches the header
         env:
@@ -174,7 +179,7 @@ jobs:
       - name: Checkout XTPlayer
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.player-branch }}
+          ref: ${{ inputs.player-sha != '' && inputs.player-sha || inputs.player-branch }}
       - name: Clone XTEngine (sibling layout, as the .pro files expect)
         run: git clone --depth 1 --branch ${{ inputs.engine-branch }} https://github.com/jcfain/XTEngine.git XTEngine
       - name: Install flatpak + jq

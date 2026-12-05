@@ -27,6 +27,11 @@ on:
         description: 'XTPlayer branch to build (Development for nightly, main for release)'
         required: true
         type: string
+      player-sha:
+        description: 'Exact XTPlayer commit to build (empty = tip of player-branch)'
+        required: false
+        type: string
+        default: ''
       engine-branch:
         description: 'XTEngine branch to build against (Development or main)'
         required: true
@@ -123,7 +128,7 @@ jobs:
       - name: Checkout XTPlayer
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.player-branch }}
+          ref: ${{ inputs.player-sha != '' && inputs.player-sha || inputs.player-branch }}
       - name: Clone XTEngine (sibling of the workspace, as the .pro files expect)
         run: |
           git clone --depth 1 --branch ${{ inputs.engine-branch }} https://github.com/jcfain/XTEngine.git ../XTEngine
@@ -430,7 +435,7 @@ jobs:
       - name: Checkout XTPlayer
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.player-branch }}
+          ref: ${{ inputs.player-sha != '' && inputs.player-sha || inputs.player-branch }}
       - name: Clone XTEngine (sibling of the workspace, as the .pro files expect)
         run: |
           git clone --depth 1 --branch ${{ inputs.engine-branch }} https://github.com/jcfain/XTEngine.git ../XTEngine
@@ -1070,7 +1075,7 @@ jobs:
       - name: Checkout XTPlayer
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.player-branch }}
+          ref: ${{ inputs.player-sha != '' && inputs.player-sha || inputs.player-branch }}
       - name: Clone XTEngine (sibling of the workspace, as the .pro files expect)
         run: |
           git clone --depth 1 --branch ${{ inputs.engine-branch }} https://github.com/jcfain/XTEngine.git ../XTEngine
@@ -1366,7 +1371,7 @@ jobs:
       - name: Checkout XTPlayer
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.player-branch }}
+          ref: ${{ inputs.player-sha != '' && inputs.player-sha || inputs.player-branch }}
       - name: Clone XTEngine (sibling of the workspace, as the .pro files expect)
         run: |
           git clone --depth 1 --branch ${{ inputs.engine-branch }} https://github.com/jcfain/XTEngine.git ../XTEngine
