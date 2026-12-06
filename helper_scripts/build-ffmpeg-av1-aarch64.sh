@@ -251,6 +251,9 @@ PKG_CONFIG_LIBDIR="${CODEC_PREFIX}/lib/pkgconfig" \
     --enable-network \
     --disable-libpulse \
     --disable-doc
+# NOTE: no RPATH via --extra-ldflags - see the x64 script for why that cannot
+# be made to work through FFmpeg's configure. XTEngine's Transcoder sets
+# LD_LIBRARY_PATH for the ffmpeg child process instead.
 
 echo "==> Building with ${JOBS} jobs"
 make -j"${JOBS}"

@@ -304,6 +304,10 @@ for arch in arm64 x86_64; do
         --enable-libx264 \
         --enable-network \
         --disable-doc
+    # NOTE: no --extra-ldflags rpath here. XTEngine's Transcoder puts the lib
+    #   dir on LD_LIBRARY_PATH for the ffmpeg child process, which covers the
+    #   bundle layout without relying on linker-flag escaping (see the x64
+    #   script for the details).
 
     echo "==> Building ${arch} with ${JOBS} jobs"
     make -j"${JOBS}"

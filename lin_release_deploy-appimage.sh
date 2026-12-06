@@ -189,6 +189,11 @@ if [ "${codecEnabled}" = "1" ]; then
     chmod +x "${appDir}"/usr/bin/ffmpeg
     cp -f "${CODEC_LIB_DIR}"/libavdevice.so.63* "${appDir}"/usr/lib/ || { echo 'Copy codec libavdevice failed' ; exit 1; }
     cp -f "${CODEC_LIB_DIR}"/libavfilter.so.12* "${appDir}"/usr/lib/ || { echo 'Copy codec libavfilter failed' ; exit 1; }
+    # The CLI carries no usable RPATH (FFmpeg's configure cannot be made to emit
+    # one - see the note in helper_scripts/build-ffmpeg-av1.sh), so it finds
+    # these libs only because Transcoder::librarySearchPaths() puts usr/lib on
+    # LD_LIBRARY_PATH for the child process. That is why both libs above are
+    # hard requirements rather than optional extras.
     # Make dependency resolution prefer the appDir copies over the Qt tree
     export LD_LIBRARY_PATH="${appDir}/usr/lib:${LD_LIBRARY_PATH}"
     echo "Bundled AV1 codec libs + transcoder CLI from ${CODEC_LIB_DIR}"

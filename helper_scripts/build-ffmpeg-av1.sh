@@ -251,6 +251,20 @@ PKG_CONFIG_PATH="${CODEC_PREFIX}/lib/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_P
     --enable-network \
     --disable-libpulse \
     --disable-doc
+# NOTE: deliberately no --extra-ldflags="-Wl,-rpath,$ORIGIN/../lib" here.
+#
+# The ffmpeg CLI does need an RPATH to find the codec libs once it is staged
+# into an AppImage (linuxdeploy only patches binaries reachable from the Qt
+# app, so a hand-staged CLI gets none). But it cannot be set through FFmpeg's
+# configure: the value is stored verbatim in ffbuild/config.mak and then handed
+# to /bin/sh by make, which does NOT apply make's $$ -> $ conversion on that
+# path. Verified empirically - "$ORIGIN" arrives as "/../lib" (the shell eats
+# the variable) and "$$ORIGIN" arrives as "<pid>ORIGIN" ($$ is the shell's PID).
+# Neither yields a usable RPATH.
+#
+# Transcoder::startTranscode() in XTEngine instead puts the lib dir on
+# LD_LIBRARY_PATH for the child process, which works for every packaging
+# target and does not depend on FFmpeg's build internals.
 
 echo "==> Building with ${JOBS} jobs"
 make -j"${JOBS}"
