@@ -231,13 +231,17 @@ if [ ! -f "${CODEC_PREFIX}/lib/libx264.a" ]; then
         CC="cc -arch ${arch}" \
         CFLAGS="-arch ${arch} -O3" \
         ./configure --prefix="${WORKDIR}/x264-prefix-${arch}" \
-            --libdir=lib \
             --disable-shared \
             --enable-static \
             --enable-pic \
             --disable-cli
         make -j"${JOBS}"
-        cp libx264.a "${WORKDIR}/libx264-${arch}.a"
+        make install
+        # x264 installs into ${prefix}/lib (its configure default is
+        # ${exec_prefix}/lib); do NOT pass --libdir=lib here - x264 uses an
+        # explicit --libdir verbatim without joining it to the prefix, so a
+        # relative value installs into the source tree instead.
+        cp "${WORKDIR}/x264-prefix-${arch}/lib/libx264.a" "${WORKDIR}/libx264-${arch}.a"
     done
     make distclean >/dev/null 2>&1 || true
     mkdir -p "${CODEC_PREFIX}/lib" "${CODEC_PREFIX}/include"

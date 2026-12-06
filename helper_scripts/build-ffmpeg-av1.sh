@@ -215,7 +215,6 @@ if [ ! -f "${CODEC_PREFIX}/lib/libx264.a" ]; then
     # it would pull in readline.
     make distclean >/dev/null 2>&1 || true
     ./configure --prefix="${CODEC_PREFIX}" \
-        --libdir=lib \
         --enable-static \
         --disable-shared \
         --enable-pic \
@@ -290,9 +289,21 @@ echo "OK: libx264 statically linked (no DT_NEEDED on libx264)"
 # Report the H.264 encoders available for XTEngine's web transcoder. Expect at
 # least libx264 (software) plus whatever hwaccel backends were auto-detected
 # (h264_vaapi / h264_v4l2m2m / h264_nvenc).
+#
+# CODEC_PREFIX is a non-standard prefix, so the freshly built ffmpeg cannot
+# resolve its own libav* dependencies unless the prefix is on the loader path.
+# Without this the binary fails to start and every check below reports a false
+# negative. (The packaged app sets this up itself via CODEC_LIB_DIR /
+# LD_LIBRARY_PATH; this is only for the build-time self-check.)
+FFMPEG_BIN="${CODEC_PREFIX}/bin/ffmpeg"
+if [ -x "${FFMPEG_BIN}" ]; then
+    LD_LIBRARY_PATH="${CODEC_PREFIX}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" \
+    export LD_LIBRARY_PATH
+fi
+
 echo "==> H.264 encoders in this build"
-if [ -x "${CODEC_PREFIX}/bin/ffmpeg" ]; then
-    H264ENC=$("${CODEC_PREFIX}/bin/ffmpeg" -hide_banner -encoders 2>/dev/null | grep -iE '\bh264' | awk '{print $2}' | tr '\n' ' ' | sed 's/ *$//')
+if [ -x "${FFMPEG_BIN}" ]; then
+    H264ENC=$("${FFMPEG_BIN}" -hide_banner -encoders 2>/dev/null | grep -iE '\bh264' | awk '{print $2}' | tr '\n' ' ' | sed 's/ *$//')
     if [ -n "${H264ENC}" ]; then
         echo "OK: ${H264ENC}"
         if ! echo "${H264ENC}" | grep -q 'libx264'; then
@@ -304,15 +315,15 @@ if [ -x "${CODEC_PREFIX}/bin/ffmpeg" ]; then
         echo "WARNING: no H.264 encoders detected."
     fi
 else
-    echo "WARNING: ${CODEC_PREFIX}/bin/ffmpeg not found; skipping encoder check."
+    echo "WARNING: ${FFMPEG_BIN} not found; skipping encoder check."
 fi
 
 # Report which hwaccel backends made it into the build (auto-detected by
 # FFmpeg). This is the confirmation you were missing: if libva/libvdpau/
 # vulkan weren't installed, the corresponding backend is silently skipped.
 echo "==> Hwaccel backends in this build"
-if [ -x "${CODEC_PREFIX}/bin/ffmpeg" ]; then
-    HWACCELS=$("${CODEC_PREFIX}/bin/ffmpeg" -hwaccels 2>/dev/null | tail -n +2 | tr '\n' ' ' | sed 's/ *$//')
+if [ -x "${FFMPEG_BIN}" ]; then
+    HWACCELS=$("${FFMPEG_BIN}" -hwaccels 2>/dev/null | tail -n +2 | tr '\n' ' ' | sed 's/ *$//')
     if [ -n "${HWACCELS}" ]; then
         echo "OK: ${HWACCELS}"
     else
@@ -320,7 +331,7 @@ if [ -x "${CODEC_PREFIX}/bin/ffmpeg" ]; then
         echo "         Install the dev packages (libva/libvdpau/libvulkan) and rebuild for GPU acceleration."
     fi
 else
-    echo "WARNING: ${CODEC_PREFIX}/bin/ffmpeg not found; skipping hwaccel check."
+    echo "WARNING: ${FFMPEG_BIN} not found; skipping hwaccel check."
 fi
 
 echo "==> Done. Codec libs: ${CODEC_PREFIX}/lib"

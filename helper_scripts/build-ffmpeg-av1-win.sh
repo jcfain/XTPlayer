@@ -292,7 +292,6 @@ if [ ! -f "${CODEC_PREFIX}/lib/libx264.a" ]; then
     ./configure --cross-prefix="${XP}-" \
         --host="${XP}" \
         --prefix="${CODEC_PREFIX}" \
-        --libdir=lib \
         --disable-shared \
         --enable-static \
         --enable-pic \
