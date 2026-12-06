@@ -16,8 +16,6 @@ will not load.
 ## Linux (DONE — reference implementation)
 
 - Build: `helper_scripts/build-ffmpeg-av1.sh` → `~/git/ffmpeg-n9.0.1-av1/lib`
-- Pack: `helper_scripts/make-codec-pack.sh <version>` →
-  `codec-packs/XTPlayer-codec-pack-<version>-linux-x86_64.tar.gz`
 - Launcher: `xtp-av1-launcher.sh` (sets `LD_LIBRARY_PATH` to the pack's `lib/`)
 - Deploy: `lin_release_deploy-appimage.sh` now bundles the codec libs into the
   AppImage (interactive prompt / CI-safe)
