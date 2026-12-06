@@ -10,6 +10,8 @@
 # Build strategy:
 #   dav1d:  built twice (arm64, x86_64) and lipo'd — meson has no fat mode.
 #   aom:    CMake universal build (CMAKE_OSX_ARCHITECTURES).
+#   x264:   built twice (arm64, x86_64), static-only, and lipo'd — its configure
+#           has no universal mode and runs its test programs.
 #   ffmpeg: built per-arch (arm64, x86_64) and lipo'd — no fat mode.
 #
 # Usage:   helper_scripts/build-ffmpeg-av1-mac.sh [--clean|--reuse]
@@ -24,6 +26,7 @@ set -e
 FFMPEG_TAG=n9.0.1
 DAV1D_TAG=1.5.1
 AOM_TAG=v3.15.2
+X264_TAG=stable
 FFMPEG_SRC="${FFMPEG_SRC:-${HOME}/git/ffmpeg}"
 CODEC_PREFIX="${CODEC_PREFIX:-${HOME}/git/ffmpeg-n9.0.1-av1-mac}"
 # A relative CODEC_PREFIX (e.g. from CI) is resolved against the current
@@ -81,6 +84,7 @@ fi
 WORKDIR="$(pwd)"
 DAV1D_SRC="${WORKDIR}/dav1d-src"
 AOM_SRC="${WORKDIR}/aom-src"
+X264_SRC="${WORKDIR}/x264-src"
 
 # ---------------------------------------------------------------------------
 # dav1d (two native builds + lipo)
@@ -194,6 +198,78 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# x264 (universal, static-only) - the H.264 encoder for the web transcode
+# ---------------------------------------------------------------------------
+# STATIC-ONLY on purpose. FFmpeg's --enable-libx264 puts "-lx264" on
+# libavcodec's link line; a shared libx264.dylib would leave libavcodec.63.dylib
+# with a dylib reference that then has to be shipped AND rewritten with
+# install_name_tool into the bundle (the same dance dav1d/aom need). With only
+# libx264.a present, -lx264 resolves to the archive and x264 is baked into
+# libavcodec with no new runtime dependency at all.
+#
+# x264's configure has no universal mode, and unlike meson/CMake it RUNS its
+# test programs, so each arch is built natively with CC="cc -arch <arch>" and
+# the two archives are lipo'd together - the same strategy dav1d uses. x264
+# generates its Makefile in-source, so the arches are built sequentially and
+# each archive is copied out before the tree is cleaned for the next one.
+#
+# UNTESTED on real macOS CI. If the x86_64 slice's configure tests cannot
+# execute on an arm64 runner (no Rosetta), this section fails loudly here
+# rather than shipping a broken bundle. The fallback in that case is to drop
+# this section and let FFmpeg's built-in h264_videotoolbox encoder serve as the
+# H.264 path on macOS (it needs no external library).
+if [ ! -f "${CODEC_PREFIX}/lib/libx264.a" ]; then
+    echo "==> Building x264 ${X264_TAG} (universal, static)"
+    if [ ! -d "${X264_SRC}/.git" ]; then
+        git clone --depth 1 --branch "${X264_TAG}" \
+            https://code.videolan.org/videolan/x264.git "${X264_SRC}"
+    fi
+    cd "${X264_SRC}"
+    for arch in arm64 x86_64; do
+        echo "==> x264: ${arch}"
+        make distclean >/dev/null 2>&1 || true
+        CC="cc -arch ${arch}" \
+        CFLAGS="-arch ${arch} -O3" \
+        ./configure --prefix="${WORKDIR}/x264-prefix-${arch}" \
+            --libdir=lib \
+            --disable-shared \
+            --enable-static \
+            --enable-pic \
+            --disable-cli
+        make -j"${JOBS}"
+        cp libx264.a "${WORKDIR}/libx264-${arch}.a"
+    done
+    make distclean >/dev/null 2>&1 || true
+    mkdir -p "${CODEC_PREFIX}/lib" "${CODEC_PREFIX}/include"
+    lipo -create -output "${CODEC_PREFIX}/lib/libx264.a" \
+        "${WORKDIR}/libx264-arm64.a" "${WORKDIR}/libx264-x86_64.a"
+    # x264's own .pc points at the per-arch prefix; write one for the merged
+    # universal prefix so FFmpeg's configure finds it via PKG_CONFIG_LIBDIR.
+    mkdir -p "${CODEC_PREFIX}/lib/pkgconfig"
+    cat > "${CODEC_PREFIX}/lib/pkgconfig/x264.pc" <<EOF
+prefix=${CODEC_PREFIX}
+libdir=\${prefix}/lib
+includedir=\${prefix}/include
+
+Name: x264
+Description: H.264 (MPEG-4 Part 10/AVC) encoder
+Version: ${X264_TAG}
+Libs: -L\${libdir} -lx264
+Cflags: -I\${includedir}
+EOF
+    # Headers: take whichever slice installed them (the C headers are arch-independent).
+    for arch in arm64 x86_64; do
+        if [ -d "${WORKDIR}/x264-prefix-${arch}/include" ]; then
+            cp -R "${WORKDIR}/x264-prefix-${arch}/include/." "${CODEC_PREFIX}/include/"
+            break
+        fi
+    done
+    cd "${WORKDIR}"
+else
+    echo "==> x264 already in ${CODEC_PREFIX} (skipping)"
+fi
+
+# ---------------------------------------------------------------------------
 # FFmpeg n9.0.1 (universal)
 # ---------------------------------------------------------------------------
 echo "==> FFmpeg source: ${FFMPEG_SRC} (tag ${FFMPEG_TAG})"
@@ -218,8 +294,10 @@ for arch in arm64 x86_64; do
     ../configure --prefix="${WORKDIR}/ffmpeg-prefix-${arch}" \
         --arch="${arch}" \
         --enable-shared \
+        --enable-gpl \
         --enable-libdav1d \
         --enable-libaom \
+        --enable-libx264 \
         --enable-network \
         --disable-doc
 
@@ -276,6 +354,25 @@ if nm -gU "${AVCODEC_LIB}" 2>/dev/null | grep -q dav1d || \
     echo "OK: AV1 (dav1d) decoder present in libavcodec.63.dylib"
 else
     echo "ERROR: dav1d missing from libavcodec.63.dylib"
+    exit 1
+fi
+
+# x264 must be STATICALLY linked. A libx264 dylib reference would have to be
+# shipped into the bundle AND rewritten with install_name_tool (the dav1d/aom
+# dance); static linking avoids that entirely. Verify both halves: no dylib
+# reference, and the encoder actually compiled in.
+if [ ! -f "${CODEC_PREFIX}/lib/libx264.a" ]; then
+    echo "ERROR: libx264.a missing from ${CODEC_PREFIX}/lib"
+    exit 1
+fi
+if otool -L "${AVCODEC_LIB}" 2>/dev/null | grep -qi 'libx264'; then
+    echo "ERROR: libavcodec.63.dylib references libx264 - x264 must be static."
+    exit 1
+fi
+if nm "${AVCODEC_LIB}" 2>/dev/null | grep -q x264; then
+    echo "OK: H.264 (libx264) encoder statically linked into libavcodec.63.dylib"
+else
+    echo "ERROR: libx264 symbols missing from libavcodec.63.dylib"
     exit 1
 fi
 echo "==> Done. Codec libs: ${CODEC_PREFIX}/lib"

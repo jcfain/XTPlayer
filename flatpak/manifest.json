@@ -86,13 +86,32 @@
             ]
         },
         {
+            "name": "x264",
+            "buildsystem": "autotools",
+            "config-opts": [
+                "--disable-shared",
+                "--enable-static",
+                "--enable-pic",
+                "--disable-cli"
+            ],
+            "sources": [
+                {
+                    "type": "git",
+                    "url": "https://code.videolan.org/videolan/x264.git",
+                    "tag": "stable"
+                }
+            ]
+        },
+        {
             "name": "ffmpeg-av1",
             "buildsystem": "autotools",
             "config-opts": {
                 "aarch64": [
                     "--enable-shared",
+                    "--enable-gpl",
                     "--enable-libdav1d",
                     "--enable-libaom",
+                    "--enable-libx264",
                     "--enable-network",
                     "--enable-v4l2-m2m",
                     "--disable-libpulse",
@@ -100,8 +119,10 @@
                 ],
                 "x86_64": [
                     "--enable-shared",
+                    "--enable-gpl",
                     "--enable-libdav1d",
                     "--enable-libaom",
+                    "--enable-libx264",
                     "--enable-network",
                     "--enable-vaapi",
                     "--enable-vdpau",

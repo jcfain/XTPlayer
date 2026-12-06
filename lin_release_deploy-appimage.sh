@@ -154,9 +154,20 @@ if [ "${codecEnabled}" = "1" ]; then
     for extra in libdav1d.so.7* libaom.so.3*; do
         cp -f "${CODEC_LIB_DIR}"/${extra} "${appDir}"/usr/lib/ 2>/dev/null
     done
+    # ffmpeg CLI for XTEngine's web transcoder (/transcode/<path>), plus the
+    # libavdevice/libavfilter it links but the Qt media backend does not.
+    # Transcoder::findFFmpegPath() probes applicationDirPath() + "/ffmpeg", and
+    # XTPlayer lands in usr/bin, so that is where the CLI goes. Without
+    # libavdevice/libavfilter the binary fails to start at all, so both are
+    # hard requirements rather than optional extras.
+    CODEC_BIN_DIR="$(dirname "${CODEC_LIB_DIR}")/bin"
+    cp -f "${CODEC_BIN_DIR}"/ffmpeg "${appDir}"/usr/bin/ffmpeg || { echo 'Copy codec ffmpeg CLI failed' ; exit 1; }
+    chmod +x "${appDir}"/usr/bin/ffmpeg
+    cp -f "${CODEC_LIB_DIR}"/libavdevice.so.63* "${appDir}"/usr/lib/ || { echo 'Copy codec libavdevice failed' ; exit 1; }
+    cp -f "${CODEC_LIB_DIR}"/libavfilter.so.12* "${appDir}"/usr/lib/ || { echo 'Copy codec libavfilter failed' ; exit 1; }
     # Make dependency resolution prefer the appDir copies over the Qt tree
     export LD_LIBRARY_PATH="${appDir}/usr/lib:${LD_LIBRARY_PATH}"
-    echo "Bundled AV1 codec libs from ${CODEC_LIB_DIR}"
+    echo "Bundled AV1 codec libs + transcoder CLI from ${CODEC_LIB_DIR}"
 fi
 # --- end AV1 codec bundling --------------------------------------------------
 
@@ -237,6 +248,15 @@ if [ "${verified}" -eq 1 ]; then
             echo "OK: AV1 codec (dav1d) bundled in AppImage."
         else
             echo "WARNING: AV1 codec NOT properly bundled in AppImage (libavcodec lacks dav1d or libdav1d missing)."
+        fi
+        # Transcoder CLI: without it /transcode/<path> silently never works,
+        # and that only surfaces on a user's machine - so check it here.
+        if find "${VERIFY_DIR}" -path '*/usr/bin/ffmpeg' | grep -q . && \
+           find "${VERIFY_DIR}" -name 'libavdevice.so.63*' | grep -q . && \
+           find "${VERIFY_DIR}" -name 'libavfilter.so.12*' | grep -q .; then
+            echo "OK: transcoder CLI (ffmpeg + libavdevice/libavfilter) bundled in AppImage."
+        else
+            echo "WARNING: transcoder CLI NOT bundled - /transcode/<path> will not work."
         fi
     fi
 else

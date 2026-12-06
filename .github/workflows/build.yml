@@ -271,6 +271,22 @@ jobs:
           cp -f "${CODEC_PREFIX}/lib"/libswresample.so.7*  "${APPDIR}/usr/lib/"
           cp -f "${CODEC_PREFIX}/lib"/libdav1d.so.7*       "${APPDIR}/usr/lib/" 2>/dev/null || true
           cp -f "${CODEC_PREFIX}/lib"/libaom.so.3*         "${APPDIR}/usr/lib/" 2>/dev/null || true
+          # ffmpeg CLI for XTEngine's web transcoder (/transcode/<path>).
+          # It links the libav* above PLUS libavdevice/libavfilter, which the
+          # Qt FFmpeg backend does not use - without those two the binary fails
+          # to start. Transcoder::findFFmpegPath() probes applicationDirPath()
+          # + "/ffmpeg", and XTPlayer lives in usr/bin, so that is where it
+          # goes. Hard-fail: a missing binary makes transcoding silently never
+          # work, which is exactly the class of bug that only surfaces on a
+          # user's machine.
+          cp -f "${CODEC_PREFIX}/bin/ffmpeg" "${APPDIR}/usr/bin/ffmpeg" \
+            || { echo "ERROR: ${CODEC_PREFIX}/bin/ffmpeg missing"; exit 1; }
+          chmod +x "${APPDIR}/usr/bin/ffmpeg"
+          cp -f "${CODEC_PREFIX}/lib"/libavdevice.so.63* "${APPDIR}/usr/lib/" \
+            || { echo "ERROR: libavdevice.so.63 missing (ffmpeg CLI needs it)"; exit 1; }
+          cp -f "${CODEC_PREFIX}/lib"/libavfilter.so.12* "${APPDIR}/usr/lib/" \
+            || { echo "ERROR: libavfilter.so.12 missing (ffmpeg CLI needs it)"; exit 1; }
+          echo "OK: staged ffmpeg CLI + libavdevice/libavfilter"
           # Image format plugins (webp, tiff, ...): loaded at runtime via
           # QPluginLoader, so linuxdeploy never deploys them. Pre-stage the
           # full set from the Qt tree (matches what windeployqt/macdeployqt
@@ -728,6 +744,17 @@ jobs:
           cp -f "${CODEC_PREFIX}/lib"/libswresample.so.7*  "${APPDIR}/usr/lib/"
           cp -f "${CODEC_PREFIX}/lib"/libdav1d.so.7*       "${APPDIR}/usr/lib/" 2>/dev/null || true
           cp -f "${CODEC_PREFIX}/lib"/libaom.so.3*         "${APPDIR}/usr/lib/" 2>/dev/null || true
+          # ffmpeg CLI for XTEngine's web transcoder (/transcode/<path>), plus
+          # the libavdevice/libavfilter it links but the Qt FFmpeg backend does
+          # not. Same staging + hard-fail rationale as the x86_64 job.
+          cp -f "${CODEC_PREFIX}/bin/ffmpeg" "${APPDIR}/usr/bin/ffmpeg" \
+            || { echo "ERROR: ${CODEC_PREFIX}/bin/ffmpeg missing"; exit 1; }
+          chmod +x "${APPDIR}/usr/bin/ffmpeg"
+          cp -f "${CODEC_PREFIX}/lib"/libavdevice.so.63* "${APPDIR}/usr/lib/" \
+            || { echo "ERROR: libavdevice.so.63 missing (ffmpeg CLI needs it)"; exit 1; }
+          cp -f "${CODEC_PREFIX}/lib"/libavfilter.so.12* "${APPDIR}/usr/lib/" \
+            || { echo "ERROR: libavfilter.so.12 missing (ffmpeg CLI needs it)"; exit 1; }
+          echo "OK: staged ffmpeg CLI + libavdevice/libavfilter"
           # Image format plugins (webp, tiff, ...): loaded at runtime via
           # QPluginLoader, so linuxdeploy never deploys them. Pre-stage the
           # full set from the Qt tree (matches what windeployqt/macdeployqt
@@ -1321,6 +1348,24 @@ jobs:
             ls -la "$CODEC_PREFIX/bin/"
             exit 1
           fi
+          # ffmpeg CLI for XTEngine's web transcoder (/transcode/<path>) plus
+          # the libavdevice/libavfilter it links but the Qt FFmpeg backend does
+          # not. Transcoder::findFFmpegPath() probes applicationDirPath() +
+          # "/ffmpeg", and XTPlayer.exe sits at the zip root, so ffmpeg.exe goes
+          # there too. Hard-fail: a missing binary makes transcoding silently
+          # never work, which only surfaces on a user's machine.
+          cp "$CODEC_PREFIX/bin/ffmpeg.exe" "$STAGING/" \
+            || { echo "ERROR: ffmpeg.exe missing from ${CODEC_PREFIX}/bin"; ls -la "$CODEC_PREFIX/bin/"; exit 1; }
+          # autotools+MinGW may name these with or without the lib prefix
+          # (same ambiguity as dav1d/aom above), so probe both.
+          for _pat in avdevice-63 libavdevice-63 avfilter-12 libavfilter-12; do
+            [ -f "$CODEC_PREFIX/bin/${_pat}.dll" ] && cp "$CODEC_PREFIX/bin/${_pat}.dll" "$STAGING/"
+          done
+          for _need in avdevice avfilter; do
+            ls "$STAGING/" | grep -qE "(lib)?${_need}" \
+              || { echo "ERROR: ${_need} DLL missing from ${CODEC_PREFIX}/bin"; ls -la "$CODEC_PREFIX/bin/"; exit 1; }
+          done
+          echo "OK: staged ffmpeg.exe + avdevice/avfilter DLLs"
           # Zip with contents at the zip root (like the 7z releases).
           # The runner's tar (via Git Bash) is GNU tar, which CANNOT write
           # zip archives: "-a -cf x.zip" produced a plain tar named .zip
@@ -1337,11 +1382,16 @@ jobs:
           # LoadLibrary(avcodec-63.dll) fails -> "FFmpeg library not found"
           # and the Qt FFmpeg plugin never loads (no video playback).
           _ziplist="$("/c/Program Files/7-Zip/7z.exe" l "../XTPlayer-${{ inputs.version }}_Win_x86_64.zip")"
-          for _dll in avcodec-63.dll avformat-63.dll avutil-61.dll swscale-10.dll swresample-7.dll libdav1d.dll libaom.dll ffmpegmediaplugin.dll; do
+          for _dll in avcodec-63.dll avformat-63.dll avutil-61.dll swscale-10.dll swresample-7.dll libdav1d.dll libaom.dll ffmpegmediaplugin.dll ffmpeg.exe; do
             echo "$_ziplist" | grep -q "${_dll}" \
-              || { echo "ERROR: ${_dll} missing from the zip"; echo "$_ziplist" | grep -iE 'aom|dav1d|avcodec|multimedia' || true; exit 1; }
+              || { echo "ERROR: ${_dll} missing from the zip"; echo "$_ziplist" | grep -iE 'aom|dav1d|avcodec|avdevice|avfilter|ffmpeg|multimedia' || true; exit 1; }
           done
-          echo "OK: zip contains the full FFmpeg runtime closure"
+          # avdevice/avfilter: the lib prefix varies by toolchain, so check loosely.
+          for _need in avdevice avfilter; do
+            echo "$_ziplist" | grep -qE "(lib)?${_need}" \
+              || { echo "ERROR: ${_need} DLL missing from the zip"; exit 1; }
+          done
+          echo "OK: zip contains the full FFmpeg runtime closure + transcoder CLI"
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
@@ -1519,6 +1569,48 @@ jobs:
               install_name_tool -change "$old" "@rpath/libdav1d.7.dylib" "$dylib"
             done
           done
+          # ffmpeg CLI for XTEngine's web transcoder (/transcode/<path>), plus
+          # the libavdevice/libavfilter it links but the Qt FFmpeg backend does
+          # not. The binary goes in Contents/MacOS/ next to XTPlayer so
+          # Transcoder::findFFmpegPath()'s applicationDirPath() + "/ffmpeg"
+          # probe finds it. Hard-fail if any piece is missing: a missing binary
+          # makes transcoding silently never work.
+          test -f "$CODEC_PREFIX/bin/ffmpeg" \
+            || { echo "ERROR: ${CODEC_PREFIX}/bin/ffmpeg missing"; exit 1; }
+          test -f "$CODEC_PREFIX/lib/libavdevice.63.dylib" \
+            || { echo "ERROR: libavdevice.63.dylib missing (ffmpeg CLI needs it)"; exit 1; }
+          test -f "$CODEC_PREFIX/lib/libavfilter.12.dylib" \
+            || { echo "ERROR: libavfilter.12.dylib missing (ffmpeg CLI needs it)"; exit 1; }
+          cp "$CODEC_PREFIX/lib/libavdevice.63.dylib" "$APP/Contents/Frameworks/"
+          cp "$CODEC_PREFIX/lib/libavfilter.12.dylib" "$APP/Contents/Frameworks/"
+          cp "$CODEC_PREFIX/bin/ffmpeg"               "$APP/Contents/MacOS/ffmpeg"
+          chmod +x "$APP/Contents/MacOS/ffmpeg"
+          # FFmpeg stamps its darwin outputs with ABSOLUTE build paths - both as
+          # the install name and as the cross-references. The "Verify bundle
+          # links" step requires every Frameworks dylib to carry an @rpath
+          # install name, and dyld refuses absolute build paths at runtime, so
+          # normalize the two new dylibs and rewrite every absolute reference in
+          # them AND in the ffmpeg binary to @rpath/<basename>.
+          for lib in libavdevice.63 libavfilter.12; do
+            install_name_tool -id "@rpath/${lib}.dylib" \
+              "$APP/Contents/Frameworks/${lib}.dylib"
+          done
+          # The binary lives in Contents/MacOS/, so it needs the Frameworks
+          # dir on its rpath to resolve the @rpath references below.
+          install_name_tool -add_rpath "@executable_path/../Frameworks" \
+            "$APP/Contents/MacOS/ffmpeg" 2>/dev/null || true
+          for f in "$APP/Contents/Frameworks/libavdevice.63.dylib" \
+                   "$APP/Contents/Frameworks/libavfilter.12.dylib" \
+                   "$APP/Contents/MacOS/ffmpeg"; do
+            for arch in arm64 x86_64; do
+              for old in $(otool -L -arch "$arch" "$f" 2>/dev/null \
+                             | grep -oE '/[^ ]*\.dylib' | sort -u); do
+                install_name_tool -change "$old" "@rpath/$(basename "$old")" \
+                  "$f" 2>/dev/null || true
+              done
+            done
+          done
+          echo "OK: staged ffmpeg CLI + libavdevice/libavfilter"
           # App data (same set as mac_release_deploy.sh)
           cp -R src/themes "$APP/Contents/MacOS/"
           cp -R src/images "$APP/Contents/MacOS/"
@@ -1592,6 +1684,20 @@ jobs:
               *) echo "ERROR: $(basename "$f") has non-rpath install name: $ID"; exit 1 ;;
             esac
           done
+          # The transcoder CLI is an executable, not a dylib, so the loops above
+          # do not cover it: check it is present, executable, and free of
+          # absolute build paths (any left over would make dyld refuse to run
+          # it on the user's Mac).
+          test -x "$APP/Contents/MacOS/ffmpeg" \
+            || { echo "ERROR: ffmpeg CLI missing from Contents/MacOS"; exit 1; }
+          FFMPEG_BAD=$(otool -L "$APP/Contents/MacOS/ffmpeg" 2>/dev/null \
+                         | grep -oE '/[^ ]*\.dylib' | sort -u || true)
+          if [ -n "$FFMPEG_BAD" ]; then
+            echo "ERROR: absolute build paths remain in the ffmpeg CLI:"
+            echo "$FFMPEG_BAD"
+            exit 1
+          fi
+          echo "OK: ffmpeg CLI present and links resolve via @rpath"
           echo "Bundle links OK"
       - name: Upload artifact
         uses: actions/upload-artifact@v4
