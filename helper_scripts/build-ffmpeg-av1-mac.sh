@@ -373,10 +373,13 @@ if otool -L "${AVCODEC_LIB}" 2>/dev/null | grep -qi 'libx264'; then
     echo "ERROR: libavcodec.63.dylib references libx264 - x264 must be static."
     exit 1
 fi
-if nm "${AVCODEC_LIB}" 2>/dev/null | grep -q x264; then
+# `make install` may strip the dylib, and x264 is linked in with hidden
+# visibility, so nm cannot see it either way. The encoder's name strings
+# survive stripping - grep the binary instead (as the Windows script does).
+if strings "${AVCODEC_LIB}" 2>/dev/null | grep -q 'libx264'; then
     echo "OK: H.264 (libx264) encoder statically linked into libavcodec.63.dylib"
 else
-    echo "ERROR: libx264 symbols missing from libavcodec.63.dylib"
+    echo "ERROR: libx264 strings missing from libavcodec.63.dylib"
     exit 1
 fi
 echo "==> Done. Codec libs: ${CODEC_PREFIX}/lib"

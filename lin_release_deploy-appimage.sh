@@ -114,6 +114,30 @@ if [ "${codecEnabled}" = "1" ]; then
     fi
 fi
 # --- end glibc compatibility guard ------------------------------------------
+# --- Transcoder capability check ---------------------------------------------
+# XTEngine's web transcoder (/transcode/<path>) needs an H.264 ENCODER in the
+# codec pack, not merely the ffmpeg CLI. A pack built before x264 was added
+# ships a perfectly good ffmpeg that cannot encode H.264, so the AppImage would
+# bundle a CLI that fails every request - and that only surfaces on a user's
+# machine, long after a 20 minute build.
+#
+# Checked with `strings` rather than by running the binary: the pack may be a
+# foreign arch (cross build), and it is not on the loader path. x264 is linked
+# in statically with hidden visibility and the lib is stripped, so neither nm
+# nor nm -D can see it; the encoder's name strings survive stripping.
+# Non-fatal: a pack without x264 still plays AV1/HEVC normally, it only loses
+# the browser fallback.
+if [ "${codecEnabled}" = "1" ]; then
+    if strings "${CODEC_LIB_DIR}/libavcodec.so.63" 2>/dev/null | grep -q 'libx264'; then
+        echo "OK: codec pack can encode H.264 (libx264) - web transcoding available."
+    else
+        echo "WARNING: codec pack has NO H.264 encoder (libx264)."
+        echo "         /transcode/<path> will fail, so browsers that cannot decode"
+        echo "         HEVC/DTS still get nothing playable. AV1/HEVC playback is unaffected."
+        echo "         Rebuild with x264: helper_scripts/build-ffmpeg-av1.sh"
+    fi
+fi
+# --- end transcoder capability check ----------------------------------------
 # --- end AV1 codec build ----------------------------------------------------
 
 mkdir -p "${xtengineBuildDirectory}" || { echo 'Make XTEngine build dir failed' ; exit 1; }
@@ -257,6 +281,18 @@ if [ "${verified}" -eq 1 ]; then
             echo "OK: transcoder CLI (ffmpeg + libavdevice/libavfilter) bundled in AppImage."
         else
             echo "WARNING: transcoder CLI NOT bundled - /transcode/<path> will not work."
+        fi
+        # The bundled CLI is only useful if the bundled libavcodec can encode
+        # H.264. Check the copy that actually shipped, not the source pack:
+        # linuxdeployqt may have bundled its own AV1-less FFmpeg instead.
+        # `strings`, not nm - x264 is static with hidden visibility and the lib
+        # is stripped, so no symbol table can show it.
+        if [ -n "${BUNDLED_AVCODEC}" ] && \
+           strings "${BUNDLED_AVCODEC}" 2>/dev/null | grep -q 'libx264'; then
+            echo "OK: bundled libavcodec can encode H.264 (libx264) - web transcoding works."
+        else
+            echo "WARNING: bundled libavcodec has NO H.264 encoder - /transcode/<path> will fail."
+            echo "         Rebuild the codec pack with x264 and redeploy."
         fi
     fi
 else

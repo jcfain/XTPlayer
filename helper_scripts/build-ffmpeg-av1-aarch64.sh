@@ -285,12 +285,14 @@ if "${READELF}" -d "${AVCODEC_LIB}" 2>/dev/null | grep -q 'libx264'; then
     echo "ERROR: libavcodec records a DT_NEEDED on libx264 - x264 must be static."
     exit 1
 fi
-# Statically linked symbols are not in .dynsym, so use the regular symbol
-# table (nm without -D) rather than the dynamic one.
-if "${CROSS}-nm" "${AVCODEC_LIB}" 2>/dev/null | grep -q x264; then
+# Statically linked symbols are not in .dynsym, and `make install` strips the
+# library outright (nm reports "no symbols"), so neither nm nor nm -D can see
+# x264. The encoder's own name strings survive stripping, so grep the binary -
+# the same approach the Windows script uses.
+if strings "${AVCODEC_LIB}" 2>/dev/null | grep -q 'libx264'; then
     echo "OK: H.264 (libx264) encoder statically linked into ${AVCODEC_LIB}"
 else
-    echo "ERROR: libx264 symbols missing from ${AVCODEC_LIB}"
+    echo "ERROR: libx264 strings missing from ${AVCODEC_LIB}"
     exit 1
 fi
 # Sanity: the library must be aarch64, not the host arch. (-L: follow
