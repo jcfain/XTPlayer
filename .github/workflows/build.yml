@@ -1143,6 +1143,16 @@ jobs:
           # binutils: the mingw32 target path needs dlltool (import lib
           # from .def); the build script copies it from here.
           C:/msys64/usr/bin/pacman.exe -Sy --noconfirm mingw-w64-x86_64-pkg-config mingw-w64-x86_64-binutils
+          # clang for FFmpeg's cuda_llvm autodetect: the scale_cuda filter (the
+          # GPU resizer in XTEngine's NVDEC->NVENC transcode chain) compiles its
+          # device code with clang -nocudainc plus FFmpeg's own compat shim, so
+          # NO CUDA toolkit is needed - just a clang with the NVPTX backend,
+          # which the official LLVM release build has. Without it the filter is
+          # simply absent and XTEngine falls back to software transcoding.
+          # choco updates the MACHINE path, not this job's env - append it via
+          # GITHUB_PATH so the next steps see clang.exe.
+          choco install llvm -y
+          echo "C:\Program Files\LLVM\bin" >> "$GITHUB_PATH"
       - name: Checkout QtGamepadLegacy
         uses: actions/checkout@v4
         with:

@@ -433,5 +433,22 @@ else
     echo "ERROR: libx264 strings missing from avcodec-63.dll"
     exit 1
 fi
+# scale_cuda: the GPU resizer XTEngine's NVDEC->NVENC transcode chain needs.
+# Autodetected via cuda_llvm (clang + NVPTX backend, no CUDA toolkit - FFmpeg
+# compiles the device code with -nocudainc and its own compat shim). If the
+# runner's clang lacks NVPTX the filter is simply absent and XTEngine falls
+# back to software transcoding, which still works - hence a loud warning and
+# not a hard failure.
+_AVFILTER=""
+for _cand in "${CODEC_PREFIX}/bin/avfilter-12.dll" "${CODEC_PREFIX}/bin/libavfilter-12.dll"; do
+    [ -f "${_cand}" ] && _AVFILTER="${_cand}" && break
+done
+if [ -n "${_AVFILTER}" ] && grep -qa "scale_cuda" "${_AVFILTER}"; then
+    echo "OK: scale_cuda filter present (NVDEC->NVENC GPU scaling available)"
+else
+    echo "WARNING: scale_cuda filter NOT in ${_AVFILTER:-<no avfilter dll>} -"
+    echo "         XTEngine will fall back to software transcoding on Windows."
+    echo "         (cuda_llvm autodetect needs a clang with the NVPTX backend.)"
+fi
 echo "==> Done. Codec DLLs in ${CODEC_PREFIX}/bin"
 
