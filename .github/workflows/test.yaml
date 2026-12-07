@@ -1,0 +1,82 @@
+# =============================================================================
+# XTPlayer — test builds (NO publish)
+#
+# The nightly pipeline (build.yml) without the publish half: no GitHub
+# Release, no tag moves. Artifacts stay on the run page (Actions -> <run> ->
+# Artifacts) for manual testing.
+#
+# Dispatch it from ANY branch that contains this file: Actions -> "Test build
+# (no publish)" -> Run workflow -> pick the branch. A local reusable workflow
+# (`uses: ./.github/workflows/build.yml`) resolves from the CALLER's ref, so a
+# feature branch's own build.yml and helper_scripts changes are what get
+# built - which is the whole point: validate new ffmpeg packs and engine
+# changes before merging them into Development/main.
+#
+# NOTE: GitHub only lets a workflow_dispatch workflow be triggered once the
+# file exists on the repository's default branch ("Manually running a
+# workflow": "To trigger the workflow_dispatch event, your workflow must be
+# in the default branch."). This file therefore lives on main as well; the
+# Branch dropdown on the Run workflow page then picks the branch the run
+# checks out and builds. A local reusable workflow (`uses:
+# ./.github/workflows/build.yml`) resolves inside that checkout, so dispatching
+# from a feature branch still builds the feature branch's own build.yml and
+# helper_scripts - which is the whole point: validate new ffmpeg packs and
+# engine changes before merging them into main.
+# =============================================================================
+name: Test build (no publish)
+
+on:
+  workflow_dispatch:
+    inputs:
+      player-branch:
+        description: 'XTPlayer branch to build (empty = the branch this run was dispatched from)'
+        required: false
+        default: ''
+        type: string
+      engine-branch:
+        description: 'XTEngine branch to build against'
+        required: true
+        default: 'Development'
+        type: string
+      platform:
+        description: 'Which platform(s) to build: all, linux-x86_64, linux-aarch64, windows, macos'
+        required: false
+        default: 'all'
+        type: string
+      include-flatpak:
+        description: 'Also build the Flatpak bundles (slower)'
+        required: false
+        type: boolean
+        default: false
+
+# One test run at a time per branch; a newer dispatch cancels the older run.
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Test build
+    uses: ./.github/workflows/build.yml
+    with:
+      player-branch: ${{ inputs.player-branch != '' && inputs.player-branch || github.ref_name }}
+      engine-branch: ${{ inputs.engine-branch }}
+      # Unique per run: test artifacts never overwrite each other and can
+      # never collide with a nightly/release asset name.
+      version: test-${{ github.run_id }}
+      platform: ${{ inputs.platform }}
+      # Empty = build.yml builds the web bundle itself (no shared artifact).
+      web-bundle-artifact: ''
+
+  flatpak:
+    name: Test build (Flatpak)
+    if: ${{ inputs.include-flatpak }}
+    # needs: build so build.yml's web job has uploaded the xtp-web artifact
+    # this workflow consumes.
+    needs: build
+    uses: ./.github/workflows/flatpak.yml
+    with:
+      player-branch: ${{ inputs.player-branch != '' && inputs.player-branch || github.ref_name }}
+      engine-branch: ${{ inputs.engine-branch }}
+      version: test-${{ github.run_id }}
+      web-bundle-artifact: xtp-web
