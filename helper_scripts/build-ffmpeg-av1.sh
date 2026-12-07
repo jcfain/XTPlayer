@@ -176,7 +176,10 @@ NVCH_SRC="$(pwd)/nv-codec-headers-src"
 if [ ! -f "${CODEC_PREFIX}/lib/pkgconfig/ffnvcodec.pc" ]; then
     echo "==> Building nv-codec-headers (NVENC/NVDEC headers)"
     if [ ! -d "${NVCH_SRC}/.git" ]; then
-        git clone --depth 1 https://git.videolan.org/git/nv-codec-headers.git "${NVCH_SRC}" \
+        # git.videolan.org no longer serves this repo (ls-remote: "repository
+        # not found"); the FFmpeg org mirror on GitHub is the canonical home and
+        # is what the pre-bundling ffmpegBuild.sh cloned from.
+        git clone --depth 1 https://github.com/FFmpeg/nv-codec-headers.git "${NVCH_SRC}" \
             || echo "WARNING: could not clone nv-codec-headers; NVENC will be disabled."
     fi
     if [ -d "${NVCH_SRC}" ]; then
@@ -346,6 +349,37 @@ if [ -x "${FFMPEG_BIN}" ]; then
     fi
 else
     echo "WARNING: ${FFMPEG_BIN} not found; skipping hwaccel check."
+fi
+
+# ---- Required-capability audit: the last thing this script prints ----
+# The codec pack's contract is hardware transcoding (NVDEC/NVENC via
+# ffnvcodec). A software-only ffmpeg must never enter the CI cache quietly:
+# actions/cache saves on success, and a cache hit skips this script - and
+# every warning in it - on all later runs. So a missing cuda hwaccel or
+# h264_nvenc is fatal here, not a warning.
+if [ ! -x "${FFMPEG_BIN}" ]; then
+    echo "ERROR: ${FFMPEG_BIN} not found - cannot audit the build's capabilities."
+    exit 1
+fi
+if ! "${FFMPEG_BIN}" -hide_banner -hwaccels 2>/dev/null | grep -qx 'cuda'; then
+    echo "ERROR: cuda hwaccel missing - nv-codec-headers (ffnvcodec) did not make it"
+    echo "       into this build (the clone/install above must have failed)."
+    echo "       A software-only pack would be cached and silently reused by every"
+    echo "       later run; refusing to produce one. Re-run with --clean."
+    exit 1
+fi
+if ! "${FFMPEG_BIN}" -hide_banner -encoders 2>/dev/null | grep -q 'h264_nvenc'; then
+    echo "ERROR: h264_nvenc encoder missing - ffnvcodec did not make it into this build."
+    exit 1
+fi
+echo "OK: NVDEC/NVENC present (cuda hwaccel + h264_nvenc)"
+# scale_cuda is performance, not contract: without it XTEngine falls back to
+# software transcoding, which still works - loud warning, not a failure.
+if "${FFMPEG_BIN}" -hide_banner -filters 2>/dev/null | grep -q 'scale_cuda'; then
+    echo "OK: scale_cuda filter present (NVDEC->NVENC GPU scaling available)"
+else
+    echo "WARNING: scale_cuda filter NOT present - XTEngine will fall back to"
+    echo "         software transcoding (cuda_llvm autodetect needs clang+NVPTX)."
 fi
 
 echo "==> Done. Codec libs: ${CODEC_PREFIX}/lib"

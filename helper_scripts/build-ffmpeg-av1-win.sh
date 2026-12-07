@@ -313,7 +313,10 @@ fi
 if [ ! -f "${CODEC_PREFIX}/lib/pkgconfig/ffnvcodec.pc" ]; then
     echo "==> Building nv-codec-headers (NVENC/NVDEC headers)"
     if [ ! -d "${NVCH_SRC}/.git" ]; then
-        git clone --depth 1 https://git.videolan.org/git/nv-codec-headers.git "${NVCH_SRC}" \
+        # git.videolan.org no longer serves this repo (ls-remote: "repository
+        # not found"); the FFmpeg org mirror on GitHub is the canonical home and
+        # is what the pre-bundling ffmpegBuild.sh cloned from.
+        git clone --depth 1 https://github.com/FFmpeg/nv-codec-headers.git "${NVCH_SRC}" \
             || echo "WARNING: could not clone nv-codec-headers; NVENC will be disabled."
     fi
     if [ -d "${NVCH_SRC}/.git" ]; then
@@ -450,5 +453,28 @@ else
     echo "         XTEngine will fall back to software transcoding on Windows."
     echo "         (cuda_llvm autodetect needs a clang with the NVPTX backend.)"
 fi
+
+# ---- Required-capability audit: the last thing this script prints ----
+# The codec pack's contract is hardware transcoding (NVDEC/NVENC via
+# ffnvcodec). A software-only ffmpeg must never enter the CI cache quietly:
+# actions/cache saves on success, and a cache hit skips this script - and
+# every warning in it - on all later runs. So a missing ffnvcodec is fatal
+# here, not a warning. Checked statically (pkgconfig file + strings in the
+# stripped DLL), matching this script's existing audit style.
+if [ ! -f "${CODEC_PREFIX}/lib/pkgconfig/ffnvcodec.pc" ]; then
+    echo "ERROR: ffnvcodec.pc missing - nv-codec-headers did not make it into this"
+    echo "       build (the clone/install above must have failed). A software-only"
+    echo "       pack would be cached and silently reused by every later run;"
+    echo "       refusing to produce one. Re-run with --clean."
+    exit 1
+fi
+if grep -qa 'h264_nvenc' "${AVCODEC_DLL}"; then
+    echo "OK: NVDEC/NVENC present (ffnvcodec + h264_nvenc in avcodec-63.dll)"
+else
+    echo "ERROR: h264_nvenc strings missing from avcodec-63.dll - ffnvcodec headers"
+    echo "       were present but configure did not pick them up. Re-run with --clean."
+    exit 1
+fi
+
 echo "==> Done. Codec DLLs in ${CODEC_PREFIX}/bin"
 

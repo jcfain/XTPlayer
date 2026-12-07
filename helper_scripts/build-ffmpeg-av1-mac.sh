@@ -386,5 +386,22 @@ else
     echo "ERROR: libx264 strings missing from libavcodec.63.dylib"
     exit 1
 fi
+# ---- Required-capability audit: the last thing this script prints ----
+# On macOS the hardware path is VideoToolbox (system framework, autodetected
+# by FFmpeg - no nv-codec-headers / NVENC involved). Both the vt hwaccel and
+# the h264_videotoolbox encoder live in libavcodec's videotoolbox.c, so the
+# encoder's name string in the dylib proves both made it in (strings, not nm:
+# the dylib is stripped - same reasoning as the libx264 check above). A build
+# without VT is not a usable mac pack, and a CI cache hit would skip this
+# audit on later runs, so its absence is fatal.
+if strings "${AVCODEC_LIB}" 2>/dev/null | grep -q 'h264_videotoolbox'; then
+    echo "OK: VideoToolbox present (videotoolbox hwaccel + h264_videotoolbox)"
+else
+    echo "ERROR: no h264_videotoolbox strings in ${AVCODEC_LIB} - VideoToolbox did"
+    echo "       not make it into this build; refusing to produce a pack that cannot"
+    echo "       hardware-transcode."
+    exit 1
+fi
+
 echo "==> Done. Codec libs: ${CODEC_PREFIX}/lib"
 
