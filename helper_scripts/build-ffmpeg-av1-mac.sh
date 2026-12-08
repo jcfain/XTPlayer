@@ -207,17 +207,17 @@ fi
 # libx264.a present, -lx264 resolves to the archive and x264 is baked into
 # libavcodec with no new runtime dependency at all.
 #
-# x264's configure has no universal mode, and unlike meson/CMake it RUNS its
-# test programs, so each arch is built natively with CC="cc -arch <arch>" and
-# the two archives are lipo'd together - the same strategy dav1d uses. x264
-# generates its Makefile in-source, so the arches are built sequentially and
-# each archive is copied out before the tree is cleaned for the next one.
-#
-# UNTESTED on real macOS CI. If the x86_64 slice's configure tests cannot
-# execute on an arm64 runner (no Rosetta), this section fails loudly here
-# rather than shipping a broken bundle. The fallback in that case is to drop
-# this section and let FFmpeg's built-in h264_videotoolbox encoder serve as the
-# H.264 path on macOS (it needs no external library).
+# x264's configure has no universal mode and detects the target arch from
+# `config.guess` (the BUILD machine) unless --host is given, so each arch is
+# built separately with CC="cc -arch <arch>" and --host=<arch>-apple-darwin
+# pinned, then the two archives are lipo'd together - the same strategy dav1d
+# uses. x264 generates its Makefile in-source, so the arches are built
+# sequentially and each archive is copied out before the tree is cleaned for
+# the next one. (configure's cc_check probes only compile/link - they never
+# RUN - so cross-compiling the x86_64 slice on an arm64 runner needs no
+# Rosetta.) If this section ever fails on CI, the fallback is to drop it and
+# let FFmpeg's built-in h264_videotoolbox encoder serve as the H.264 path on
+# macOS (it needs no external library).
 if [ ! -f "${CODEC_PREFIX}/lib/libx264.a" ]; then
     echo "==> Building x264 ${X264_TAG} (universal, static)"
     if [ ! -d "${X264_SRC}/.git" ]; then
@@ -228,17 +228,22 @@ if [ ! -f "${CODEC_PREFIX}/lib/libx264.a" ]; then
     for arch in arm64 x86_64; do
         echo "==> x264: ${arch}"
         make distclean >/dev/null 2>&1 || true
-        # x264's configure detects the target arch from `uname -m`, which
-        # reports arm64 on Apple Silicon runners even when cross-compiling
-        # the x86_64 slice with -arch x86_64. It then tries to compile ARM
-        # NEON assembly, which fails for the x86_64 target ("no NEON support").
-        # Disable asm for the x86_64 slice; the arm64 slice keeps full NEON
-        # asm (the default, no flag needed).
+        # x264's configure picks the target arch from `config.guess` (the BUILD
+        # machine) when no --host is given: on an Apple Silicon runner that is
+        # arm64 even while cross-compiling the x86_64 slice. It then defines
+        # ARCH_AARCH64 and appends `-arch arm64` to CFLAGS, so the AArch64-only
+        # vector code in common/rectangle.h gets compiled in x86_64 mode and dies
+        # with "use of undeclared identifier 'v4si'". Pin --host per slice so
+        # configure detects the right ARCH. (x264's cc_check only compiles/links
+        # its probes - it never RUNS them - so cross-compiling needs no Rosetta.)
+        # --disable-asm for the x86_64 slice keeps it off nasm/macho64 (the C
+        # fallback is fully functional); the arm64 slice keeps full NEON asm.
         _x264_extra=""
         [ "$arch" = "x86_64" ] && _x264_extra="--disable-asm"
         CC="cc -arch ${arch}" \
         CFLAGS="-arch ${arch} -O3" \
         ./configure --prefix="${WORKDIR}/x264-prefix-${arch}" \
+            --host="${arch}-apple-darwin" \
             --disable-shared \
             --enable-static \
             --enable-pic \

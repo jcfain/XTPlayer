@@ -79,7 +79,17 @@ for tool in ar nm ranlib dlltool strip; do
         fi
     fi
 done
-# The MSYS2-copied tools (dlltool, strip) are native Win32, but their
+# x264's configure endian test runs ${STRINGS} (default ${cross_prefix}strings
+# = ${XP}-strings) over a conftest object; without it the test dies with
+# "endian test failed". Unlike ar/nm/dlltool/strip, MSYS2's binutils ships
+# strings ONLY unprefixed in /mingw64/bin (the /mingw64/${XP}/bin dir the loop
+# above uses has no strings), so copy that one under the prefixed name. Its
+# runtime DLL deps are the same four the loop below copies for dlltool/strip.
+if [ ! -e "${MINGW_PREFIX}/bin/${XP}-strings.exe" ] \
+   && [ -e "/c/msys64/mingw64/bin/strings.exe" ]; then
+    cp "/c/msys64/mingw64/bin/strings.exe" "${MINGW_PREFIX}/bin/${XP}-strings.exe"
+fi
+# The MSYS2-copied tools (dlltool, strip, strings) are native Win32, but their
 # runtime DLL deps (libintl-8, libz-1, libzstd, libwinpthread-1 - all
 # declared deps of the binutils package) live in /c/msys64/mingw64/bin/,
 # NOT in Qt's MinGW bin dir - without them next to the exe the tools fail
