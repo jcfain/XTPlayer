@@ -228,13 +228,22 @@ if [ ! -f "${CODEC_PREFIX}/lib/libx264.a" ]; then
     for arch in arm64 x86_64; do
         echo "==> x264: ${arch}"
         make distclean >/dev/null 2>&1 || true
+        # x264's configure detects the target arch from `uname -m`, which
+        # reports arm64 on Apple Silicon runners even when cross-compiling
+        # the x86_64 slice with -arch x86_64. It then tries to compile ARM
+        # NEON assembly, which fails for the x86_64 target ("no NEON support").
+        # Disable asm for the x86_64 slice; the arm64 slice keeps full NEON
+        # asm (the default, no flag needed).
+        _x264_extra=""
+        [ "$arch" = "x86_64" ] && _x264_extra="--disable-asm"
         CC="cc -arch ${arch}" \
         CFLAGS="-arch ${arch} -O3" \
         ./configure --prefix="${WORKDIR}/x264-prefix-${arch}" \
             --disable-shared \
             --enable-static \
             --enable-pic \
-            --disable-cli
+            --disable-cli \
+            ${_x264_extra}
         make -j"${JOBS}"
         make install
         # x264 installs into ${prefix}/lib (its configure default is

@@ -271,22 +271,9 @@ jobs:
           cp -f "${CODEC_PREFIX}/lib"/libswresample.so.7*  "${APPDIR}/usr/lib/"
           cp -f "${CODEC_PREFIX}/lib"/libdav1d.so.7*       "${APPDIR}/usr/lib/" 2>/dev/null || true
           cp -f "${CODEC_PREFIX}/lib"/libaom.so.3*         "${APPDIR}/usr/lib/" 2>/dev/null || true
-          # ffmpeg CLI for XTEngine's web transcoder (/transcode/<path>).
-          # It links the libav* above PLUS libavdevice/libavfilter, which the
-          # Qt FFmpeg backend does not use - without those two the binary fails
-          # to start. Transcoder::findFFmpegPath() probes applicationDirPath()
-          # + "/ffmpeg", and XTPlayer lives in usr/bin, so that is where it
-          # goes. Hard-fail: a missing binary makes transcoding silently never
-          # work, which is exactly the class of bug that only surfaces on a
-          # user's machine.
-          cp -f "${CODEC_PREFIX}/bin/ffmpeg" "${APPDIR}/usr/bin/ffmpeg" \
-            || { echo "ERROR: ${CODEC_PREFIX}/bin/ffmpeg missing"; exit 1; }
-          chmod +x "${APPDIR}/usr/bin/ffmpeg"
-          cp -f "${CODEC_PREFIX}/lib"/libavdevice.so.63* "${APPDIR}/usr/lib/" \
-            || { echo "ERROR: libavdevice.so.63 missing (ffmpeg CLI needs it)"; exit 1; }
-          cp -f "${CODEC_PREFIX}/lib"/libavfilter.so.12* "${APPDIR}/usr/lib/" \
-            || { echo "ERROR: libavfilter.so.12 missing (ffmpeg CLI needs it)"; exit 1; }
-          echo "OK: staged ffmpeg CLI + libavdevice/libavfilter"
+          # ffmpeg CLI + libavdevice/libavfilter are staged AFTER linuxdeploy
+          # (below) - the core scans every ELF in usr/bin and hard-fails on
+          # unresolvable deps (libavdevice.so.63 is not on any loader path).
           # Image format plugins (webp, tiff, ...): loaded at runtime via
           # QPluginLoader, so linuxdeploy never deploys them. Pre-stage the
           # full set from the Qt tree (matches what windeployqt/macdeployqt
@@ -383,6 +370,24 @@ jobs:
             --exclude-library "*libqsqldb2*" \
             --exclude-library "*libqsqlibase*" \
             --exclude-library "*libqsqlfirebird*"
+          # ffmpeg CLI for XTEngine's web transcoder (/transcode/<path>).
+          # Staged AFTER linuxdeploy: the core scans every ELF in usr/bin and
+          # hard-fails on unresolvable deps. ffmpeg links libavdevice/libavfilter
+          # which are not on any loader path the core searches (appdir is
+          # deliberately NOT on LD_LIBRARY_PATH - see the guard above). Staging
+          # after linuxdeploy avoids the scan entirely; at runtime AppRun exports
+          # usr/lib on LD_LIBRARY_PATH so ffmpeg resolves everything from the
+          # bundle. Transcoder::findFFmpegPath() probes applicationDirPath() +
+          # "/ffmpeg", and XTPlayer lives in usr/bin, so that is where it goes.
+          # Hard-fail: a missing binary makes transcoding silently never work.
+          cp -f "${CODEC_PREFIX}/bin/ffmpeg" "${APPDIR}/usr/bin/ffmpeg" \
+            || { echo "ERROR: ${CODEC_PREFIX}/bin/ffmpeg missing"; exit 1; }
+          chmod +x "${APPDIR}/usr/bin/ffmpeg"
+          cp -f "${CODEC_PREFIX}/lib"/libavdevice.so.63* "${APPDIR}/usr/lib/" \
+            || { echo "ERROR: libavdevice.so.63 missing (ffmpeg CLI needs it)"; exit 1; }
+          cp -f "${CODEC_PREFIX}/lib"/libavfilter.so.12* "${APPDIR}/usr/lib/" \
+            || { echo "ERROR: libavfilter.so.12 missing (ffmpeg CLI needs it)"; exit 1; }
+          echo "OK: staged ffmpeg CLI + libavdevice/libavfilter (post-linuxdeploy)"
           # CRITICAL: the ffmpeg plugin has transitive Qt6 deps that
           # linuxdeploy does NOT deploy (it only follows the main executable's
           # deps, not the plugin's). Without them, the plugin loads the SYSTEM
