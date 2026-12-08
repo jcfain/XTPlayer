@@ -1605,7 +1605,10 @@ jobs:
           # links" step requires every Frameworks dylib to carry an @rpath
           # install name, and dyld refuses absolute build paths at runtime, so
           # normalize the two new dylibs and rewrite every absolute reference in
-          # them AND in the ffmpeg binary to @rpath/<basename>.
+          # them AND in the ffmpeg binary to @rpath/<basename>. System-library
+          # references (/usr/lib/*, /System/*) exist on every Mac and must stay
+          # absolute - rewriting them to @rpath would make dyld fail to resolve
+          # them, so the rewrite below skips them.
           for lib in libavdevice.63 libavfilter.12; do
             install_name_tool -id "@rpath/${lib}.dylib" \
               "$APP/Contents/Frameworks/${lib}.dylib"
@@ -1619,7 +1622,9 @@ jobs:
                    "$APP/Contents/MacOS/ffmpeg"; do
             for arch in arm64 x86_64; do
               for old in $(otool -L -arch "$arch" "$f" 2>/dev/null \
-                             | grep -oE '/[^ ]*\.dylib' | sort -u); do
+                             | awk '/compatibility version/ {print $1}' \
+                             | grep -E '^/' | grep -vE '^/(usr/lib|System)/' \
+                             | sort -u); do
                 install_name_tool -change "$old" "@rpath/$(basename "$old")" \
                   "$f" 2>/dev/null || true
               done
@@ -1705,8 +1710,15 @@ jobs:
           # it on the user's Mac).
           test -x "$APP/Contents/MacOS/ffmpeg" \
             || { echo "ERROR: ffmpeg CLI missing from Contents/MacOS"; exit 1; }
+          # Extract each dependency's recorded name (first field of every otool
+          # dep line) and flag only NON-system absolute paths. The old unanchored
+          # grep '/[^ ]*\.dylib' also matched the tail of @rpath/libX.dylib refs,
+          # false-flagging correctly-rewritten links. System libs (/usr/lib/*,
+          # /System/*) exist on every Mac and are not "build paths".
           FFMPEG_BAD=$(otool -L "$APP/Contents/MacOS/ffmpeg" 2>/dev/null \
-                         | grep -oE '/[^ ]*\.dylib' | sort -u || true)
+                         | awk '/compatibility version/ {print $1}' \
+                         | grep -E '^/' | grep -vE '^/(usr/lib|System)/' \
+                         | sort -u || true)
           if [ -n "$FFMPEG_BAD" ]; then
             echo "ERROR: absolute build paths remain in the ffmpeg CLI:"
             echo "$FFMPEG_BAD"
