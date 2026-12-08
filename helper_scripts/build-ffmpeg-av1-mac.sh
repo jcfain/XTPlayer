@@ -46,10 +46,17 @@ for arg in "$@"; do
     esac
 done
 
-# CI cache: if the final artifact is already in place (restored from
-# actions/cache), skip the whole build. --clean forces a rebuild.
-if [ "${CLEAN}" -eq 0 ] && [ -f "${CODEC_PREFIX}/lib/libavcodec.63.dylib" ]; then
-    echo "==> ${CODEC_PREFIX}/lib/libavcodec.63.dylib present — skipping build"
+# CI cache: skip the whole build only when the COMPLETE artifact set is already
+# in place (restored from actions/cache). Checking just libavcodec would let a
+# partial/stale cache skip the build and then fail downstream on the ffmpeg CLI
+# or libavdevice/libavfilter - so require every piece the workflow stages.
+# --clean forces a rebuild.
+if [ "${CLEAN}" -eq 0 ] \
+   && [ -f "${CODEC_PREFIX}/lib/libavcodec.63.dylib" ] \
+   && [ -f "${CODEC_PREFIX}/lib/libavdevice.63.dylib" ] \
+   && [ -f "${CODEC_PREFIX}/lib/libavfilter.12.dylib" ] \
+   && [ -f "${CODEC_PREFIX}/bin/ffmpeg" ]; then
+    echo "==> ${CODEC_PREFIX} complete (libs + ffmpeg CLI) present — skipping build"
     exit 0
 fi
 
@@ -333,12 +340,20 @@ for arch in arm64 x86_64; do
     # can resolve them (left as-is, the DMG references /Users/runner/...
     # paths that don't exist on the user's Mac and dyld refuses to launch).
     FF_PREFIX_DIR="${WORKDIR}/ffmpeg-prefix-${arch}"
-    for lib in libavcodec.63 libavformat.63 libavutil.61 libswscale.10 libswresample.7; do
+    # libavdevice/libavfilter are normalized too: the ffmpeg CLI (web transcoder)
+    # links them, and like the five core libs they get stamped with an absolute
+    # build path that must become @rpath. Guarded with [ -f ] so a config that
+    # drops them degrades loudly at the lipo/verify step instead of here.
+    _ff_libs="libavcodec.63 libavformat.63 libavutil.61 libswscale.10 libswresample.7 libavdevice.63 libavfilter.12"
+    for lib in ${_ff_libs}; do
+        [ -f "${FF_PREFIX_DIR}/lib/${lib}.dylib" ] || continue
         install_name_tool -id "@rpath/${lib}.dylib" "${FF_PREFIX_DIR}/lib/${lib}.dylib"
     done
-    for lib in libavcodec.63 libavformat.63 libavutil.61 libswscale.10 libswresample.7; do
-        for other in libavcodec.63 libavformat.63 libavutil.61 libswscale.10 libswresample.7; do
+    for lib in ${_ff_libs}; do
+        [ -f "${FF_PREFIX_DIR}/lib/${lib}.dylib" ] || continue
+        for other in ${_ff_libs}; do
             [ "$lib" = "$other" ] && continue
+            [ -f "${FF_PREFIX_DIR}/lib/${other}.dylib" ] || continue
             install_name_tool -change "${FF_PREFIX_DIR}/lib/${other}.dylib" \
                 "@rpath/${other}.dylib" "${FF_PREFIX_DIR}/lib/${lib}.dylib" 2>/dev/null || true
         done
@@ -347,13 +362,23 @@ done
 cd "${WORKDIR}"
 
 echo "==> Lipo'ing FFmpeg dylibs into ${CODEC_PREFIX}"
-mkdir -p "${CODEC_PREFIX}/lib" "${CODEC_PREFIX}/include"
+mkdir -p "${CODEC_PREFIX}/lib" "${CODEC_PREFIX}/include" "${CODEC_PREFIX}/bin"
 # FFmpeg's darwin SLIBNAME_WITH_MAJOR is lib<name>.<major>.dylib (SLIBPREF=lib).
-for lib in libavcodec.63 libavformat.63 libavutil.61 libswscale.10 libswresample.7; do
+# libavdevice/libavfilter are included because XTEngine's web transcoder ships
+# the ffmpeg CLI, which links them (the Qt FFmpeg backend does not). Their
+# install names + absolute refs were normalized to @rpath per-arch above; the
+# workflow's Package DMG step restages them into the bundle.
+for lib in libavcodec.63 libavformat.63 libavutil.61 libswscale.10 libswresample.7 libavdevice.63 libavfilter.12; do
     lipo -create -output "${CODEC_PREFIX}/lib/${lib}.dylib" \
         "${WORKDIR}/ffmpeg-prefix-arm64/lib/${lib}.dylib" \
         "${WORKDIR}/ffmpeg-prefix-x86_64/lib/${lib}.dylib"
 done
+# ffmpeg CLI (universal): the web-transcoder binary. The workflow stages it into
+# Contents/MacOS/ and rewrites its absolute dylib refs to @rpath there. FFmpeg's
+# `make install` puts it at ${prefix}/bin/ffmpeg per arch.
+lipo -create -output "${CODEC_PREFIX}/bin/ffmpeg" \
+    "${WORKDIR}/ffmpeg-prefix-arm64/bin/ffmpeg" \
+    "${WORKDIR}/ffmpeg-prefix-x86_64/bin/ffmpeg"
 cp -R "${WORKDIR}/ffmpeg-prefix-arm64/include/." "${CODEC_PREFIX}/include/"
 
 # ---------------------------------------------------------------------------
@@ -416,6 +441,17 @@ else
     echo "       hardware-transcode."
     exit 1
 fi
+
+# The web transcoder ships the ffmpeg CLI + the libavdevice/libavfilter it links
+# (the Qt FFmpeg backend does not). The workflow's Package DMG step stages all
+# three and hard-fails if any is missing, so verify here too - a missing piece
+# would otherwise only surface after the (slow) DMG build.
+for _f in "${CODEC_PREFIX}/bin/ffmpeg" \
+          "${CODEC_PREFIX}/lib/libavdevice.63.dylib" \
+          "${CODEC_PREFIX}/lib/libavfilter.12.dylib"; do
+    [ -f "${_f}" ] || { echo "ERROR: ${_f} missing (web transcoder needs it)"; exit 1; }
+done
+echo "OK: ffmpeg CLI + libavdevice/libavfilter present in ${CODEC_PREFIX}"
 
 echo "==> Done. Codec libs: ${CODEC_PREFIX}/lib"
 

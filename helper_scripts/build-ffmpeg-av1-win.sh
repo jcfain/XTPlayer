@@ -307,7 +307,15 @@ if [ ! -f "${CODEC_PREFIX}/lib/libx264.a" ]; then
         --enable-pic \
         --disable-cli
     "${MAKE}" -j"${JOBS}"
-    "${MAKE}" install
+    # RANLIB= : skip the install step's ranlib. x264's install-lib-static rule
+    # runs $(RANLIB) over the INSTALLED archive at an absolute MSYS path
+    # (/d/a/...); the cross ranlib is a NATIVE Win32 exe and cannot resolve that
+    # POSIX path, so it dies with "No such file" and `make install` fails. The
+    # archive is ALREADY indexed by the build step's ranlib (Makefile runs it on
+    # the relative path, which native ranlib resolves fine), and `install -m 644`
+    # copies it byte-for-byte - so the install-step ranlib is redundant. Skipping
+    # it (RANLIB empty makes the rule's $(if $(RANLIB),...) a no-op) is safe.
+    "${MAKE}" install RANLIB=
     cd "${WORKDIR}"
 else
     echo "==> x264 already in ${CODEC_PREFIX} (skipping)"
