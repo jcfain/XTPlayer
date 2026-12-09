@@ -86,8 +86,6 @@ int main(int argc, char *argv[])
 
     QCommandLineOption webServerPortOption(QStringList() << "web-server-port", "Set webserver port (1-65535) <number>", "number");
     parser.addOption(webServerPortOption);
-    QCommandLineOption webSocketPortOption(QStringList() << "web-socket-port", "Set websocket port (1-65535 or -1 for auto) <number>", "number");
-    parser.addOption(webSocketPortOption);
     QCommandLineOption webServerChunkSizeOption(QStringList() << "web-server-chunk-size", "Set webserver HLS chunk size in MB <number>", "number");
     parser.addOption(webServerChunkSizeOption);
     QCommandLineOption webImageCompressionOption(QStringList() << "web-thumb-compression", "Set thumb compression  (0-100 or -1 for uncompressed) <number>", "number");
@@ -313,26 +311,6 @@ int main(int argc, char *argv[])
             return 1;
         } else {
             SettingsHandler::setHTTPChunkSize(i * 1048576);
-            SettingsHandler::Save();
-            LogHandler::Info("Success!");
-        }
-        delete xtengine;
-        delete a;
-        return 0;
-    }
-
-    if(parser.isSet(webSocketPortOption)) {
-        LogHandler::Info("Setting web socket port");
-        QString targetPort = parser.value(webSocketPortOption);
-        bool ok;
-        int i = targetPort.toInt(&ok, 10);
-        if(!ok) {
-            LogHandler::Error("Invalid input: '"+ targetPort +"'");
-            delete xtengine;
-            delete a;
-            return 1;
-        } else {
-            SettingsHandler::setWebSocketPort(i);
             SettingsHandler::Save();
             LogHandler::Info("Success!");
         }

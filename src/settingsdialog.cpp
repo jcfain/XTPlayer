@@ -356,8 +356,18 @@ void SettingsDialog::setupUi()
         ui.skipToMoneyShotStandAloneLoopCheckBox->setEnabled(skipToMoneyShotPlaysFunscript);
 
         ui.enableHttpServerCheckbox->setChecked(SettingsHandler::getEnableHttpServer());
+        ui.webTranscodingCheckbox->setChecked(SettingsHandler::getSetting(SettingKeys::webTranscoding).toBool());
+        connect(ui.webTranscodingCheckbox, &QGroupBox::clicked, this, [this](bool checked) {
+            SettingsHandler::changeSetting(SettingKeys::webTranscoding, checked);
+        });
+        ui.enableHardwareEncodingCheckbox->setChecked(SettingsHandler::getSetting(SettingKeys::enableHardwareEncoding).toBool());
+        connect(ui.enableHardwareEncodingCheckbox, &QCheckBox::clicked, this, [this](bool checked) {
+            SettingsHandler::changeSetting(SettingKeys::enableHardwareEncoding, checked);
+        });
         ui.httpServerOptions->setVisible(SettingsHandler::getEnableHttpServer());
         ui.webServerWarningLabel->setVisible(SettingsHandler::getEnableHttpServer());
+        ui.webTranscodingCheckbox->setVisible(SettingsHandler::getEnableHttpServer());
+        ui.enableHardwareEncodingCheckbox->setVisible(SettingsHandler::getEnableHttpServer());
         ui.webAddressInstructionsLabel->setVisible(SettingsHandler::getEnableHttpServer());
         ui.webAddressLinkLabel->setVisible(SettingsHandler::getEnableHttpServer());
         ui.httpRootLineEdit->setText(SettingsHandler::getHttpServerRoot());
@@ -365,11 +375,9 @@ void SettingsDialog::setupUi()
             ui.vrLibraryLineEdit->setText(SettingsHandler::mediaLibrarySettings->getLast(LibraryType::VR));
         ui.chunkSizeDoubleSpinBox->setValue(SettingsHandler::getHTTPChunkSizeMB());
         ui.httpPortSpinBox->setValue(SettingsHandler::getHTTPPort());
-        ui.webSocketPortSpinBox->setValue(SettingsHandler::getWebSocketPort());
         ui.httpThumbQualitySpinBox->setValue(SettingsHandler::getHttpThumbQuality());
         connect(ui.chunkSizeDoubleSpinBox, QOverload<double>::of(&XDoubleSpinBox::valueChanged), this, &SettingsDialog::on_chunkSizeDouble_valueChanged);
         connect(ui.httpPortSpinBox, QOverload<int>::of(&XSpinBox::valueChanged), this, &SettingsDialog::on_httpPort_valueChanged);
-        connect(ui.webSocketPortSpinBox, QOverload<int>::of(&XSpinBox::valueChanged), this, &SettingsDialog::on_webSocketPort_valueChanged);
         connect(ui.httpThumbQualitySpinBox, QOverload<int>::of(&XSpinBox::valueChanged), this, &SettingsDialog::on_httpThumbQualitySpinBox_editingFinished);
 
         ui.offsetSpinbox->setMinimum(std::numeric_limits<int>::lowest());
@@ -1944,6 +1952,8 @@ void SettingsDialog::on_enableHttpServerCheckbox_clicked(bool checked)
     SettingsHandler::setEnableHttpServer(checked);
     ui.httpServerOptions->setVisible(checked);
     ui.webServerWarningLabel->setVisible(checked);
+    ui.webTranscodingCheckbox->setVisible(checked);
+    ui.enableHardwareEncodingCheckbox->setVisible(checked);
     ui.webAddressInstructionsLabel->setVisible(checked);
     ui.webAddressLinkLabel->setVisible(checked);
     set_requires_restart(true);
@@ -1983,16 +1993,6 @@ void SettingsDialog::on_vrLibraryLineEdit_textEdited(const QString &selectedDire
     }
 }
 
-
-void SettingsDialog::on_httpPort_valueChanged(int value)
-{
-}
-
-void SettingsDialog::on_webSocketPort_valueChanged(int value)
-{
-}
-
-
 void SettingsDialog::on_chunkSizeDouble_valueChanged(double value)
 {
     SettingsHandler::setHTTPChunkSizeMB(value);
@@ -2011,29 +2011,15 @@ void SettingsDialog::on_useMediaDirectoryCheckbox_clicked(bool checked)
     SettingsHandler::setUseMediaDirForThumbs(checked);
 }
 
+void SettingsDialog::on_httpPort_valueChanged(int value)
+{
+}
+
 void SettingsDialog::on_httpPortSpinBox_editingFinished()
 {
     int value = ui.httpPortSpinBox->value();
-    if(SettingsHandler::getWebSocketPort() == value) {
-        DialogHandler::MessageBox(this, tr("Http port cannot be the same as the Wwb socket port."), XLogLevel::Critical);
-        ui.httpPortSpinBox->setValue(SettingsHandler::getHTTPPort());
-        return;
-    }
     SettingsHandler::setHTTPPort(value);
 
-    if(SettingsHandler::getEnableHttpServer())
-        set_requires_restart(true);
-}
-
-void SettingsDialog::on_webSocketPortSpinBox_editingFinished()
-{
-    int value = ui.webSocketPortSpinBox->value();
-    if(SettingsHandler::getHTTPPort() == value) {
-        DialogHandler::MessageBox(this, tr("Web socket port cannot be the same as the http port."), XLogLevel::Critical);
-        ui.webSocketPortSpinBox->setValue(SettingsHandler::getWebSocketPort());
-        return;
-    }
-    SettingsHandler::setWebSocketPort(value);
     if(SettingsHandler::getEnableHttpServer())
         set_requires_restart(true);
 }

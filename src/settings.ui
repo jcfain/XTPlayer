@@ -1059,7 +1059,7 @@
         <item row="4" column="0" colspan="2">
          <widget class="QLabel" name="hardwareDecodeStatusLabel">
           <property name="text">
-           <string></string>
+           <string/>
           </property>
          </widget>
         </item>
@@ -1079,17 +1079,127 @@
          <x>10</x>
          <y>40</y>
          <width>871</width>
-         <height>201</height>
+         <height>204</height>
         </rect>
        </property>
        <property name="title">
         <string>XTP web options</string>
        </property>
        <layout class="QGridLayout" name="gridLayout_6">
-        <item row="0" column="9">
+        <item row="0" column="0">
+         <widget class="QLabel" name="httpRootLabel">
+          <property name="text">
+           <string>Http root directory</string>
+          </property>
+          <property name="alignment">
+           <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignTrailing|Qt::AlignmentFlag::AlignVCenter</set>
+          </property>
+         </widget>
+        </item>
+        <item row="3" column="1">
+         <widget class="XDoubleSpinBox" name="chunkSizeDoubleSpinBox">
+          <property name="toolTip">
+           <string>Maximum media data (in MB) the server sends per streaming request.
+The player requests more with follow-up requests as it buffers, so this
+limits the size of a single response, not playback. Larger values mean
+fewer requests but more server memory and latency per request.</string>
+          </property>
+          <property name="suffix">
+           <string>MB</string>
+          </property>
+          <property name="maximum">
+           <double>99999.990000000005239</double>
+          </property>
+          <property name="value">
+           <double>1.000000000000000</double>
+          </property>
+         </widget>
+        </item>
+        <item row="2" column="7">
+         <widget class="QPushButton" name="defaultVRLibraryBtn">
+          <property name="text">
+           <string>Default</string>
+          </property>
+         </widget>
+        </item>
+        <item row="3" column="4">
+         <widget class="QLabel" name="label_4">
+          <property name="text">
+           <string>Web server port</string>
+          </property>
+          <property name="alignment">
+           <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignTrailing|Qt::AlignmentFlag::AlignVCenter</set>
+          </property>
+         </widget>
+        </item>
+        <item row="3" column="7" colspan="2">
+         <widget class="QPushButton" name="webPasswordButton">
+          <property name="text">
+           <string>Set password</string>
+          </property>
+         </widget>
+        </item>
+        <item row="3" column="0">
+         <widget class="QLabel" name="chunkSizeLabel">
+          <property name="text">
+           <string>Chunk size</string>
+          </property>
+          <property name="alignment">
+           <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignTrailing|Qt::AlignmentFlag::AlignVCenter</set>
+          </property>
+         </widget>
+        </item>
+        <item row="2" column="8">
+         <widget class="QPushButton" name="browseVRLibraryButton">
+          <property name="text">
+           <string>Browse</string>
+          </property>
+         </widget>
+        </item>
+        <item row="0" column="7">
+         <widget class="QPushButton" name="defaultWebDirBtn">
+          <property name="text">
+           <string>Default</string>
+          </property>
+         </widget>
+        </item>
+        <item row="3" column="5">
+         <widget class="XSpinBox" name="httpPortSpinBox">
+          <property name="minimum">
+           <number>1</number>
+          </property>
+          <property name="maximum">
+           <number>65535</number>
+          </property>
+         </widget>
+        </item>
+        <item row="3" column="2">
+         <widget class="QLabel" name="label_9">
+          <property name="toolTip">
+           <string/>
+          </property>
+          <property name="text">
+           <string>Thumb quality</string>
+          </property>
+          <property name="alignment">
+           <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignTrailing|Qt::AlignmentFlag::AlignVCenter</set>
+          </property>
+         </widget>
+        </item>
+        <item row="0" column="8">
          <widget class="QPushButton" name="browseHttpRootButton">
           <property name="text">
            <string>Browse</string>
+          </property>
+         </widget>
+        </item>
+        <item row="2" column="0">
+         <widget class="QLabel" name="vrLibraryLabel">
+          <property name="text">
+           <string>VR library</string>
+          </property>
+          <property name="alignment">
+           <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignTrailing|Qt::AlignmentFlag::AlignVCenter</set>
           </property>
          </widget>
         </item>
@@ -1112,147 +1222,46 @@
           </property>
          </widget>
         </item>
-        <item row="0" column="1" colspan="7">
+        <item row="0" column="1" colspan="6">
          <widget class="QLineEdit" name="httpRootLineEdit">
           <property name="enabled">
            <bool>true</bool>
           </property>
          </widget>
         </item>
-        <item row="2" column="0">
-         <widget class="QLabel" name="vrLibraryLabel">
-          <property name="text">
-           <string>VR library</string>
-          </property>
-          <property name="alignment">
-           <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignTrailing|Qt::AlignmentFlag::AlignVCenter</set>
-          </property>
-         </widget>
-        </item>
-        <item row="3" column="7">
-         <widget class="XSpinBox" name="webSocketPortSpinBox">
-          <property name="toolTip">
-           <string>0 = auto</string>
-          </property>
-          <property name="maximum">
-           <number>65535</number>
-          </property>
-         </widget>
-        </item>
-        <item row="3" column="0">
-         <widget class="QLabel" name="chunkSizeLabel">
-          <property name="text">
-           <string>Chunk size</string>
-          </property>
-          <property name="alignment">
-           <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignTrailing|Qt::AlignmentFlag::AlignVCenter</set>
-          </property>
-         </widget>
-        </item>
-        <item row="2" column="1" colspan="7">
+        <item row="2" column="1" colspan="6">
          <widget class="QLineEdit" name="vrLibraryLineEdit">
           <property name="enabled">
            <bool>false</bool>
           </property>
          </widget>
         </item>
-        <item row="3" column="2">
-         <widget class="QLabel" name="label_9">
+        <item row="4" column="0" colspan="9">
+         <widget class="QGroupBox" name="webTranscodingCheckbox">
           <property name="toolTip">
-           <string/>
+           <string>When a browser cannot play a video's codec (e.g. HEVC video or DTS audio), transcode it to H.264/AAC on the server. Uncheck to disable server-side transcoding and force software playback only.</string>
           </property>
-          <property name="text">
-           <string>Thumb quality</string>
+          <property name="title">
+           <string>Server-side transcoding (experimental)</string>
           </property>
-          <property name="alignment">
-           <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignTrailing|Qt::AlignmentFlag::AlignVCenter</set>
+          <property name="checkable">
+           <bool>true</bool>
           </property>
-         </widget>
-        </item>
-        <item row="3" column="5">
-         <widget class="XSpinBox" name="httpPortSpinBox">
-          <property name="minimum">
-           <number>1</number>
+          <property name="checked">
+           <bool>false</bool>
           </property>
-          <property name="maximum">
-           <number>65535</number>
-          </property>
-         </widget>
-        </item>
-        <item row="3" column="4">
-         <widget class="QLabel" name="label_4">
-          <property name="text">
-           <string>Web server port</string>
-          </property>
-          <property name="alignment">
-           <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignTrailing|Qt::AlignmentFlag::AlignVCenter</set>
-          </property>
-         </widget>
-        </item>
-        <item row="3" column="6">
-         <widget class="QLabel" name="label_8">
-          <property name="text">
-           <string>Web socket port</string>
-          </property>
-          <property name="alignment">
-           <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignTrailing|Qt::AlignmentFlag::AlignVCenter</set>
-          </property>
-         </widget>
-        </item>
-        <item row="3" column="1">
-         <widget class="XDoubleSpinBox" name="chunkSizeDoubleSpinBox">
-          <property name="toolTip">
-           <string>In MegaBytes: This is the amount of media data sent to the client in byte chunks.
-The higher this is set the longer it will take to buffer but the less times the server 
-will be hit for the next chunk.</string>
-          </property>
-          <property name="suffix">
-           <string>MB</string>
-          </property>
-          <property name="maximum">
-           <double>99999.990000000005239</double>
-          </property>
-          <property name="value">
-           <double>1.000000000000000</double>
-          </property>
-         </widget>
-        </item>
-        <item row="2" column="9">
-         <widget class="QPushButton" name="browseVRLibraryButton">
-          <property name="text">
-           <string>Browse</string>
-          </property>
-         </widget>
-        </item>
-        <item row="0" column="0">
-         <widget class="QLabel" name="httpRootLabel">
-          <property name="text">
-           <string>Http root directory</string>
-          </property>
-          <property name="alignment">
-           <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignTrailing|Qt::AlignmentFlag::AlignVCenter</set>
-          </property>
-         </widget>
-        </item>
-        <item row="2" column="8">
-         <widget class="QPushButton" name="defaultVRLibraryBtn">
-          <property name="text">
-           <string>Default</string>
-          </property>
-         </widget>
-        </item>
-        <item row="0" column="8">
-         <widget class="QPushButton" name="defaultWebDirBtn">
-          <property name="text">
-           <string>Default</string>
-          </property>
-         </widget>
-        </item>
-        <item row="3" column="8" colspan="2">
-         <widget class="QPushButton" name="webPasswordButton">
-          <property name="text">
-           <string>Set password</string>
-          </property>
+          <layout class="QGridLayout" name="gridLayout_21">
+           <item row="0" column="0">
+            <widget class="QCheckBox" name="enableHardwareEncodingCheckbox">
+             <property name="toolTip">
+              <string>Use GPU hardware encoding (NVENC, VAAPI, or VideoToolbox) when transcoding. When disabled, transcoding uses software encoding (libx264) which is slower but may be more compatible.</string>
+             </property>
+             <property name="text">
+              <string>Enable hardware encoding</string>
+             </property>
+            </widget>
+           </item>
+          </layout>
          </widget>
         </item>
        </layout>
@@ -1274,7 +1283,7 @@ will be hit for the next chunk.</string>
        <property name="geometry">
         <rect>
          <x>10</x>
-         <y>310</y>
+         <y>330</y>
          <width>871</width>
          <height>151</height>
         </rect>
@@ -1797,11 +1806,11 @@ that has no script of the same name.</string>
          <layout class="QGridLayout" name="gridLayout_language">
           <item row="0" column="0">
            <widget class="QLabel" name="languageLabel">
-            <property name="text">
-             <string>Interface language</string>
-            </property>
             <property name="toolTip">
              <string>Changing the language requires an application restart to take effect.</string>
+            </property>
+            <property name="text">
+             <string>Interface language</string>
             </property>
            </widget>
           </item>
