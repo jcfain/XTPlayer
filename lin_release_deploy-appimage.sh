@@ -242,8 +242,17 @@ fi
 # --- end evdev gamepad plugin check ----------------------------------------
 
 #export GSTREAMER_INCLUDE_BAD_PLUGINS="1"
-#--plugin gstreamer 
-"${linuxdeployBinary}" --appdir "${appDir}" --executable "${xtplayerLocation}"/XTPlayer --plugin qt --output appimage --icon-file "${xtplayerLocation}"/XTPlayer.png --desktop-file "${xtplayerLocation}"/XTPlayer.desktop || { echo 'Deploy failed' ; exit 1; }
+#--plugin gstreamer
+# NOTE: libva is deliberately NOT bundled. libavcodec.so.63 has a hard
+# DT_NEEDED libva.so.2, and linuxdeploy auto-copies it from the build host -
+# but that copies the HOST's (older) libva, which shadows the host's newer,
+# driver-matched libva at runtime and breaks the VA-API driver handshake
+# (VAAPI silently falls back to CPU). Excluding it here makes the AppImage use
+# the host's libva2, matching its driver. libva2 is a runtime requirement
+# (the FFmpeg backend plugin needs it) - document it alongside the other host
+# deps. The verify block below confirms it is absent.
+"${linuxdeployBinary}" --appdir "${appDir}" --executable "${xtplayerLocation}"/XTPlayer --plugin qt --output appimage --icon-file "${xtplayerLocation}"/XTPlayer.png --desktop-file "${xtplayerLocation}"/XTPlayer.desktop \
+    --exclude-library "*libva*" || { echo 'Deploy failed' ; exit 1; }
 
 mv "${xtplayerSource}"/XTPlayer-"${architecture}".AppImage "${deployDirectory}"XTPlayer-"${version}"-Linux-"${architecture}".AppImage
 cp "${deployDirectory}"XTPlayer-"${version}"-Linux-"${architecture}".AppImage "${target}"
@@ -258,17 +267,30 @@ cp "${deployDirectory}"XTPlayer-"${version}"-Linux-"${architecture}".AppImage "$
 APPIMAGE_OUT="${deployDirectory}XTPlayer-${version}-Linux-${architecture}.AppImage"
 VERIFY_DIR=/tmp/xtp_appimage_verify
 rm -rf "${VERIFY_DIR}"
+mkdir -p "${VERIFY_DIR}"
 verified=0
 if command -v appimagetool >/dev/null 2>&1; then
     appimagetool -x "${APPIMAGE_OUT}" "${VERIFY_DIR}" >/dev/null 2>&1 && verified=1
 elif [ -x "${APPIMAGE_OUT}" ]; then
-    "${APPIMAGE_OUT}" --appimage-extract -o "${VERIFY_DIR}" >/dev/null 2>&1 && verified=1
+    # --appimage-extract takes NO -o flag: it always extracts to
+    # ./squashfs-root in the CWD. Run it in a subshell inside VERIFY_DIR so
+    # the tree lands where the finds below look (the old `-o "${VERIFY_DIR}"`
+    # made this branch fail unconditionally, silently skipping ALL checks).
+    (cd "${VERIFY_DIR}" && "${APPIMAGE_OUT}" --appimage-extract >/dev/null 2>&1) && verified=1
 fi
 if [ "${verified}" -eq 1 ]; then
     if find "${VERIFY_DIR}" -name 'libqwebp.so' | grep -q .; then
         echo "OK: libqwebp.so bundled in AppImage (webp thumbs enabled)."
     else
         echo "WARNING: libqwebp.so NOT found in AppImage - thumbs will fall back to jpg."
+    fi
+    # libva must NOT be bundled (it is provided by the host, matched to the
+    # host's VA-API driver). A bundled copy shadows the host's and breaks the
+    # driver handshake -> VAAPI falls back to CPU.
+    if find "${VERIFY_DIR}" -name 'libva.so.2*' | grep -q .; then
+        echo "WARNING: libva IS bundled in the AppImage - it will shadow the host libva2 and break VAAPI. Check --exclude-library."
+    else
+        echo "OK: libva not bundled (host libva2 used; requires libva2 on the target)."
     fi
     if [ "${codecEnabled}" = "1" ]; then
         BUNDLED_AVCODEC="$(find "${VERIFY_DIR}" -name 'libavcodec.so.63*' | head -1)"

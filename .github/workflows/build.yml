@@ -369,7 +369,15 @@ jobs:
             --exclude-library "*libqsqlodbc*" \
             --exclude-library "*libqsqldb2*" \
             --exclude-library "*libqsqlibase*" \
-            --exclude-library "*libqsqlfirebird*"
+            --exclude-library "*libqsqlfirebird*" \
+            --exclude-library "*libva*"
+          # Belt-and-braces: remove any libva linuxdeploy still copied (e.g. a
+          # transitive dep the --exclude-library glob missed). libva must NOT be
+          # bundled - it is provided by the host, matched to the host's VA-API
+          # driver; a bundled copy shadows it and breaks the driver handshake
+          # (VAAPI falls back to CPU). libavcodec.so.63's DT_NEEDED libva.so.2
+          # then resolves against the host libva2 (a runtime requirement).
+          find "${APPDIR}" -name 'libva*.so*' -delete
           # ffmpeg CLI for XTEngine's web transcoder (/transcode/<path>).
           # Staged AFTER linuxdeploy: the core scans every ELF in usr/bin and
           # hard-fails on unresolvable deps. ffmpeg links libavdevice/libavfilter
@@ -960,7 +968,8 @@ jobs:
             --exclude-library "*libqsqlodbc*" \
             --exclude-library "*libqsqldb2*" \
             --exclude-library "*libqsqlibase*" \
-            --exclude-library "*libqsqlfirebird*"
+            --exclude-library "*libqsqlfirebird*" \
+            --exclude-library "*libva*"
           # Remove the GStreamer multimedia plugin: this linuxdeploy version has
           # no --exclude-plugin flag, so drop it after deployment. The app's
           # default media backend is the bundled FFmpeg (with AV1); the GStreamer
@@ -1042,6 +1051,12 @@ jobs:
           # FFmpeg's libpulse, so it's safe to remove. Must run AFTER linuxdeploy.
           find "${APPDIR}" -name "libpulse.so.0*" -delete
           find "${APPDIR}" -name "libpulsecommon*" -delete
+          # Belt-and-braces: remove any libva linuxdeploy still copied. libva is
+          # NOT bundled (the host provides libva2, matched to its VA-API driver);
+          # a bundled copy shadows it and breaks the driver handshake. The
+          # aarch64 bundle never staged libva, so this only removes a copy the
+          # core may have pulled in transitively. Must run AFTER linuxdeploy.
+          find "${APPDIR}" -name 'libva*.so*' -delete
           # Build the aarch64 AppImage with the TARGET-ARCH appimagetool v1
           # (a plain qemu-aarch64 run - no nesting). appimagetool v1 takes
           # the AppDir and the output name as positional args.
