@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QTranslator>
 #include <QLibraryInfo>
+#include <QLibrary>
 #include "lib/tool/qsettings_json.h"
 #include <csignal>
 
@@ -124,6 +125,24 @@ int main(int argc, char *argv[])
         LogHandler::Info("Starting in debug mode");
         LogHandler::setUserDebug(true);
     }
+
+#ifdef Q_OS_LINUX
+    // The AppImage deliberately does NOT bundle libva (libva_remove): the
+    // bundled libavcodec.so.63 carries a hard DT_NEEDED on libva.so.2, so
+    // without a host libva2 the FFmpeg multimedia backend fails to load and
+    // there is no playback at all. Warn loudly at startup instead of failing
+    // silently. On a build that bundles libva (or a host with libva2
+    // installed) the library resolves and nothing is logged.
+    {
+        QLibrary libva(QStringLiteral("libva.so.2"));
+        if (!libva.load()) {
+            LogHandler::Warn("libva.so.2 not found - the FFmpeg playback backend "
+                             "will not load (no video/audio playback). Install "
+                             "libva2 (e.g. 'apt install libva2') or use a build "
+                             "that bundles libva.");
+        }
+    }
+#endif
 
     XTEngine* xtengine = new XTEngine();//Must be called before SettingsHandler functions are called.
     if(parser.isSet(resetOption)) {
