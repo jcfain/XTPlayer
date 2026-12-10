@@ -86,6 +86,10 @@ build*/
 /dav1d-src/
 /aom-src/
 /ffmpeg-src/
+# libva source checkout + staging prefix created by
+# helper_scripts/build-libva.sh when run from the repo root.
+/libva-src/
+/libva-prefix/
 /XTPlayer-release
 src/www/.vscode
 settings_export*

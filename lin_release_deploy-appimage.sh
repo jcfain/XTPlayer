@@ -245,6 +245,23 @@ fi
 #--plugin gstreamer 
 "${linuxdeployBinary}" --appdir "${appDir}" --executable "${xtplayerLocation}"/XTPlayer --plugin qt --output appimage --icon-file "${xtplayerLocation}"/XTPlayer.png --desktop-file "${xtplayerLocation}"/XTPlayer.desktop || { echo 'Deploy failed' ; exit 1; }
 
+# --- Bundle a modern libva over the build machine's one ---------------------
+# Staged AFTER linuxdeploy so the ldd pass cannot overwrite it with the distro
+# copy. The distro libva is version-gated against DRI drivers: an older libva
+# cannot load a newer iHD driver's entry point ("has no function
+# __vaDriverInit_1_22") and VAAPI transcoding falls back to CPU on hosts with
+# current drivers. Build the modern one first (see helper_scripts/build-libva.sh);
+# without it we keep the distro copy and warn.
+if ls "${LIBVA_PREFIX:-libva-prefix}"/lib/libva.so.2* >/dev/null 2>&1; then
+    cp -f "${LIBVA_PREFIX:-libva-prefix}"/lib/libva.so.2* "${appDir}"/usr/lib/
+    echo "Bundled modern libva from ${LIBVA_PREFIX:-libva-prefix}"
+else
+    echo "WARNING: no libva build in ${LIBVA_PREFIX:-libva-prefix} - bundling the build machine's libva."
+    echo "         If that libva is older than ~2.22, hosts with current iHD drivers"
+    echo "         (VA-API 1.22+ entry points) will fall back to CPU transcoding."
+    echo "         Build one: bash helper_scripts/build-libva.sh"
+fi
+
 mv "${xtplayerSource}"/XTPlayer-"${architecture}".AppImage "${deployDirectory}"XTPlayer-"${version}"-Linux-"${architecture}".AppImage
 cp "${deployDirectory}"XTPlayer-"${version}"-Linux-"${architecture}".AppImage "${target}"
 
