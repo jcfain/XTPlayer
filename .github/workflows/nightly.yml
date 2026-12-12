@@ -180,10 +180,9 @@ jobs:
             Nightly build of **Development** (XTEngine **Development**) — commit ${{ needs.meta.outputs.built-sha }}
 
             Artifacts:
-            * Linux x86_64 + aarch64 AppImages
+            * Linux x86_64 + aarch64 AppImages/Flatpak
             * Windows x86_64 zip
             * macOS universal (arm64 + x86_64) DMG
-            * Flatpak x86_64 + aarch64
 
             > See the README.md in the branch root for more information about running these.
             
