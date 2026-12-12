@@ -3,8 +3,10 @@
 #
 # Builds XTPlayer (Development) against XTEngine (Development) and publishes
 # the artifacts to the rolling 'nightly' GitHub Release (assets replaced each
-# run). The 'nightly' tag always points at the last successfully built
-# commit, which is what the auto-update server polls for new builds.
+# run, marked as a pre-release so it never takes the repo's "Latest" badge
+# from real versioned releases). The 'nightly' tag always points at the last
+# successfully built commit, which is what the auto-update server polls for
+# new builds.
 #
 # Triggers:
 #   - push to Development: the primary trigger - a fresh build for every
@@ -172,6 +174,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: nightly
+          prerelease: true
           name: ${{ needs.meta.outputs.release-name }}
           body: |
             Nightly build of **Development** (XTEngine **Development**) — commit ${{ needs.meta.outputs.built-sha }}
