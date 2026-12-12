@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QTranslator>
 #include <QLibraryInfo>
+#include <QLibrary>
 #include "lib/tool/qsettings_json.h"
 #include <csignal>
 
@@ -86,8 +87,6 @@ int main(int argc, char *argv[])
 
     QCommandLineOption webServerPortOption(QStringList() << "web-server-port", "Set webserver port (1-65535) <number>", "number");
     parser.addOption(webServerPortOption);
-    QCommandLineOption webSocketPortOption(QStringList() << "web-socket-port", "Set websocket port (1-65535 or -1 for auto) <number>", "number");
-    parser.addOption(webSocketPortOption);
     QCommandLineOption webServerChunkSizeOption(QStringList() << "web-server-chunk-size", "Set webserver HLS chunk size in MB <number>", "number");
     parser.addOption(webServerChunkSizeOption);
     QCommandLineOption webImageCompressionOption(QStringList() << "web-thumb-compression", "Set thumb compression  (0-100 or -1 for uncompressed) <number>", "number");
@@ -126,6 +125,24 @@ int main(int argc, char *argv[])
         LogHandler::Info("Starting in debug mode");
         LogHandler::setUserDebug(true);
     }
+
+#ifdef Q_OS_LINUX
+    // The AppImage deliberately does NOT bundle libva (libva_remove): the
+    // bundled libavcodec.so.63 carries a hard DT_NEEDED on libva.so.2, so
+    // without a host libva2 the FFmpeg multimedia backend fails to load and
+    // there is no playback at all. Warn loudly at startup instead of failing
+    // silently. On a build that bundles libva (or a host with libva2
+    // installed) the library resolves and nothing is logged.
+    {
+        QLibrary libva(QStringLiteral("libva.so.2"));
+        if (!libva.load()) {
+            LogHandler::Warn("libva.so.2 not found - the FFmpeg playback backend "
+                             "will not load (no video/audio playback). Install "
+                             "libva2 (e.g. 'apt install libva2') or use a build "
+                             "that bundles libva.");
+        }
+    }
+#endif
 
     XTEngine* xtengine = new XTEngine();//Must be called before SettingsHandler functions are called.
     if(parser.isSet(resetOption)) {
@@ -313,26 +330,6 @@ int main(int argc, char *argv[])
             return 1;
         } else {
             SettingsHandler::setHTTPChunkSize(i * 1048576);
-            SettingsHandler::Save();
-            LogHandler::Info("Success!");
-        }
-        delete xtengine;
-        delete a;
-        return 0;
-    }
-
-    if(parser.isSet(webSocketPortOption)) {
-        LogHandler::Info("Setting web socket port");
-        QString targetPort = parser.value(webSocketPortOption);
-        bool ok;
-        int i = targetPort.toInt(&ok, 10);
-        if(!ok) {
-            LogHandler::Error("Invalid input: '"+ targetPort +"'");
-            delete xtengine;
-            delete a;
-            return 1;
-        } else {
-            SettingsHandler::setWebSocketPort(i);
             SettingsHandler::Save();
             LogHandler::Info("Success!");
         }

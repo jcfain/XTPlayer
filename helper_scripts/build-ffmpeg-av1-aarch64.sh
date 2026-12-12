@@ -15,6 +15,12 @@
 # in software (dav1d is fast on ARM cores). v4l2m2m needs no runtime libs
 # (pure V4L2 ioctls), so the AppImage staging is unchanged.
 #
+# H.264 encoding: libx264 is cross-built from source (there are no aarch64
+# dev packages in apt) and enabled with --enable-gpl. This is what XTEngine's
+# server-side web transcode (/transcode/<path>) encodes to, for browsers that
+# cannot play the source codec (HEVC video, DTS audio, ...). NVENC is NOT
+# enabled here: the ARM targets have no NVIDIA GPU.
+#
 # Usage:   helper_scripts/build-ffmpeg-av1-aarch64.sh [--install-deps] [--clean|--reuse]
 # Env:     CODEC_PREFIX  install prefix (default: $HOME/git/ffmpeg-n9.0.1-av1-aarch64)
 #          FFMPEG_SRC    FFmpeg source dir (default: $HOME/git/ffmpeg)
@@ -27,6 +33,7 @@ set -e
 FFMPEG_TAG=n9.0.1
 DAV1D_TAG=1.5.1
 AOM_TAG=v3.15.2
+X264_TAG=stable
 FFMPEG_SRC="${FFMPEG_SRC:-${HOME}/git/ffmpeg}"
 CODEC_PREFIX="${CODEC_PREFIX:-${HOME}/git/ffmpeg-n9.0.1-av1-aarch64}"
 # A relative CODEC_PREFIX (e.g. from CI) is resolved against the current
@@ -174,6 +181,46 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# x264 (cross, autotools) - the H.264 encoder for the web transcode
+# ---------------------------------------------------------------------------
+# Built from source: there are no aarch64 x264 dev packages in apt, and the
+# host's x86_64 libx264 cannot be linked into an aarch64 FFmpeg.
+#
+# STATIC-ONLY (--disable-shared) on purpose. FFmpeg's --enable-libx264 puts
+# "-lx264" on libavcodec's link line; if a shared libx264.so is reachable the
+# linker records it as a DT_NEEDED entry, and any target without libx264
+# installed then fails to load libavcodec.so.63 outright - removing the Qt
+# FFmpeg backend and breaking ALL video playback, not just transcoding. With
+# only libx264.a present, -lx264 resolves to the archive and x264 is baked
+# into libavcodec with no new runtime dependency. --enable-pic is mandatory
+# because the archive is linked into a shared library.
+X264_SRC="${WORKDIR}/x264-src"
+if [ ! -f "${CODEC_PREFIX}/lib/libx264.a" ]; then
+    echo "==> Building x264 ${X264_TAG} (${CROSS}, static)"
+    if [ ! -d "${X264_SRC}/.git" ]; then
+        git clone --depth 1 --branch "${X264_TAG}" \
+            https://code.videolan.org/videolan/x264.git "${X264_SRC}"
+    fi
+    cd "${X264_SRC}"
+    # x264's configure supports cross builds through --cross-prefix/--host.
+    # --disable-cli: the x264 CLI is not used (FFmpeg drives the library), and
+    # it would pull in readline.
+    make distclean >/dev/null 2>&1 || true
+    ./configure --cross-prefix="${CROSS}-" \
+        --host="${CROSS}" \
+        --prefix="${CODEC_PREFIX}" \
+        --disable-shared \
+        --enable-static \
+        --enable-pic \
+        --disable-cli
+    make -j"${JOBS}"
+    make install
+    cd "${WORKDIR}"
+else
+    echo "==> x264 already in ${CODEC_PREFIX} (skipping)"
+fi
+
+# ---------------------------------------------------------------------------
 # FFmpeg n9.0.1 (cross)
 # ---------------------------------------------------------------------------
 echo "==> FFmpeg source: ${FFMPEG_SRC} (tag ${FFMPEG_TAG})"
@@ -196,12 +243,17 @@ PKG_CONFIG_LIBDIR="${CODEC_PREFIX}/lib/pkgconfig" \
     --arch=arm64 \
     --target-os=linux \
     --enable-shared \
+    --enable-gpl \
     --enable-libdav1d \
     --enable-libaom \
+    --enable-libx264 \
     --enable-v4l2-m2m \
     --enable-network \
     --disable-libpulse \
     --disable-doc
+# NOTE: no RPATH via --extra-ldflags - see the x64 script for why that cannot
+# be made to work through FFmpeg's configure. XTEngine's Transcoder sets
+# LD_LIBRARY_PATH for the ffmpeg child process instead.
 
 echo "==> Building with ${JOBS} jobs"
 make -j"${JOBS}"
@@ -219,6 +271,31 @@ if "${CROSS}-nm" -D "${AVCODEC_LIB}" | grep -q dav1d; then
     echo "OK: AV1 (dav1d) decoder present in ${AVCODEC_LIB}"
 else
     echo "ERROR: dav1d symbols missing from ${AVCODEC_LIB}"
+    exit 1
+fi
+# H.264 encoder for the web transcode (XTEngine /transcode/<path>).
+# x264 is static-only: libx264.a must exist AND libavcodec must not record a
+# DT_NEEDED on libx264. A shared dep would make libavcodec.so.63 unloadable on
+# targets without libx264 installed, killing all video playback (see above).
+if [ ! -f "${CODEC_PREFIX}/lib/libx264.a" ]; then
+    echo "ERROR: libx264.a not found in ${CODEC_PREFIX}/lib"
+    exit 1
+fi
+# readelf must be the cross variant to read a foreign-arch library reliably.
+READELF="${CROSS}-readelf"
+command -v "${READELF}" >/dev/null 2>&1 || READELF="readelf"
+if "${READELF}" -d "${AVCODEC_LIB}" 2>/dev/null | grep -q 'libx264'; then
+    echo "ERROR: libavcodec records a DT_NEEDED on libx264 - x264 must be static."
+    exit 1
+fi
+# Statically linked symbols are not in .dynsym, and `make install` strips the
+# library outright (nm reports "no symbols"), so neither nm nor nm -D can see
+# x264. The encoder's own name strings survive stripping, so grep the binary -
+# the same approach the Windows script uses.
+if strings "${AVCODEC_LIB}" 2>/dev/null | grep -q 'libx264'; then
+    echo "OK: H.264 (libx264) encoder statically linked into ${AVCODEC_LIB}"
+else
+    echo "ERROR: libx264 strings missing from ${AVCODEC_LIB}"
     exit 1
 fi
 # Sanity: the library must be aarch64, not the host arch. (-L: follow

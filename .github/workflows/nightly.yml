@@ -3,14 +3,21 @@
 #
 # Builds XTPlayer (Development) against XTEngine (Development) and publishes
 # the artifacts to the rolling 'nightly' GitHub Release (assets replaced each
-# run). The 'nightly' tag always points at the last successfully built
-# commit, which is what the auto-update server polls for new builds.
+# run, marked as a pre-release so it never takes the repo's "Latest" badge
+# from real versioned releases). The 'nightly' tag always points at the last
+# successfully built commit, which is what the auto-update server polls for
+# new builds.
 #
 # Triggers:
 #   - push to Development: the primary trigger - a fresh build for every
 #     commit. `concurrency` cancels the in-flight run when a newer push
 #     lands, so a burst of commits coalesces into one build of the newest
 #     commit.
+#   - repository_dispatch (xengine-updated): sent by XTEngine's tests.yml
+#     after its unit tests pass on a Development push, so engine-only
+#     changes also produce a fresh nightly without waiting for an XTPlayer
+#     commit. Authenticated with the XTPLAYER_DISPATCH_TOKEN PAT (the
+#     default GITHUB_TOKEN cannot dispatch across repositories).
 #   - schedule (Mon + Thu 02:00 UTC): safety net + cache warmer. When nothing
 #     changed since the last successful build (Development HEAD == 'nightly'
 #     tag target) the heavy jobs are skipped and only keep-warm runs, which
@@ -26,6 +33,8 @@ name: Nightly
 on:
   push:
     branches: [Development]
+  repository_dispatch:
+    types: [xengine-updated]
   schedule:
     - cron: '0 2 * * 1,4'
   workflow_dispatch: {}
@@ -172,19 +181,18 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: nightly
+          prerelease: true
           name: ${{ needs.meta.outputs.release-name }}
           body: |
             Nightly build of **Development** (XTEngine **Development**) — commit ${{ needs.meta.outputs.built-sha }}
 
             Artifacts:
-            * Linux x86_64 + aarch64 AppImages
+            * Linux x86_64 + aarch64 AppImages/Flatpak
             * Windows x86_64 zip
             * macOS universal (arm64 + x86_64) DMG
-            * Flatpak bundles x86_64 + aarch64 (self-contained; base pulled from Flathub)
 
-            > **macOS:** the DMG is ad-hoc signed (no Apple Developer account).
-            > First launch: right-click the app → **Open** (or
-            > `xattr -d com.apple.quarantine /Applications/XTPlayer.app`).
+            > See the README.md in the branch root for more information about running these.
+            
           files: |
             dist/*
       - name: Refresh source archives (move nightly tag to the built commit)

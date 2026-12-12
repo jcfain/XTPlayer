@@ -114,6 +114,30 @@ if [ "${codecEnabled}" = "1" ]; then
     fi
 fi
 # --- end glibc compatibility guard ------------------------------------------
+# --- Transcoder capability check ---------------------------------------------
+# XTEngine's web transcoder (/transcode/<path>) needs an H.264 ENCODER in the
+# codec pack, not merely the ffmpeg CLI. A pack built before x264 was added
+# ships a perfectly good ffmpeg that cannot encode H.264, so the AppImage would
+# bundle a CLI that fails every request - and that only surfaces on a user's
+# machine, long after a 20 minute build.
+#
+# Checked with `strings` rather than by running the binary: the pack may be a
+# foreign arch (cross build), and it is not on the loader path. x264 is linked
+# in statically with hidden visibility and the lib is stripped, so neither nm
+# nor nm -D can see it; the encoder's name strings survive stripping.
+# Non-fatal: a pack without x264 still plays AV1/HEVC normally, it only loses
+# the browser fallback.
+if [ "${codecEnabled}" = "1" ]; then
+    if strings "${CODEC_LIB_DIR}/libavcodec.so.63" 2>/dev/null | grep -q 'libx264'; then
+        echo "OK: codec pack can encode H.264 (libx264) - web transcoding available."
+    else
+        echo "WARNING: codec pack has NO H.264 encoder (libx264)."
+        echo "         /transcode/<path> will fail, so browsers that cannot decode"
+        echo "         HEVC/DTS still get nothing playable. AV1/HEVC playback is unaffected."
+        echo "         Rebuild with x264: helper_scripts/build-ffmpeg-av1.sh"
+    fi
+fi
+# --- end transcoder capability check ----------------------------------------
 # --- end AV1 codec build ----------------------------------------------------
 
 mkdir -p "${xtengineBuildDirectory}" || { echo 'Make XTEngine build dir failed' ; exit 1; }
@@ -154,9 +178,25 @@ if [ "${codecEnabled}" = "1" ]; then
     for extra in libdav1d.so.7* libaom.so.3*; do
         cp -f "${CODEC_LIB_DIR}"/${extra} "${appDir}"/usr/lib/ 2>/dev/null
     done
+    # ffmpeg CLI for XTEngine's web transcoder (/transcode/<path>), plus the
+    # libavdevice/libavfilter it links but the Qt media backend does not.
+    # Transcoder::findFFmpegPath() probes applicationDirPath() + "/ffmpeg", and
+    # XTPlayer lands in usr/bin, so that is where the CLI goes. Without
+    # libavdevice/libavfilter the binary fails to start at all, so both are
+    # hard requirements rather than optional extras.
+    CODEC_BIN_DIR="$(dirname "${CODEC_LIB_DIR}")/bin"
+    cp -f "${CODEC_BIN_DIR}"/ffmpeg "${appDir}"/usr/bin/ffmpeg || { echo 'Copy codec ffmpeg CLI failed' ; exit 1; }
+    chmod +x "${appDir}"/usr/bin/ffmpeg
+    cp -f "${CODEC_LIB_DIR}"/libavdevice.so.63* "${appDir}"/usr/lib/ || { echo 'Copy codec libavdevice failed' ; exit 1; }
+    cp -f "${CODEC_LIB_DIR}"/libavfilter.so.12* "${appDir}"/usr/lib/ || { echo 'Copy codec libavfilter failed' ; exit 1; }
+    # The CLI carries no usable RPATH (FFmpeg's configure cannot be made to emit
+    # one - see the note in helper_scripts/build-ffmpeg-av1.sh), so it finds
+    # these libs only because Transcoder::librarySearchPaths() puts usr/lib on
+    # LD_LIBRARY_PATH for the child process. That is why both libs above are
+    # hard requirements rather than optional extras.
     # Make dependency resolution prefer the appDir copies over the Qt tree
     export LD_LIBRARY_PATH="${appDir}/usr/lib:${LD_LIBRARY_PATH}"
-    echo "Bundled AV1 codec libs from ${CODEC_LIB_DIR}"
+    echo "Bundled AV1 codec libs + transcoder CLI from ${CODEC_LIB_DIR}"
 fi
 # --- end AV1 codec bundling --------------------------------------------------
 
@@ -202,8 +242,17 @@ fi
 # --- end evdev gamepad plugin check ----------------------------------------
 
 #export GSTREAMER_INCLUDE_BAD_PLUGINS="1"
-#--plugin gstreamer 
-"${linuxdeployBinary}" --appdir "${appDir}" --executable "${xtplayerLocation}"/XTPlayer --plugin qt --output appimage --icon-file "${xtplayerLocation}"/XTPlayer.png --desktop-file "${xtplayerLocation}"/XTPlayer.desktop || { echo 'Deploy failed' ; exit 1; }
+#--plugin gstreamer
+# NOTE: libva is deliberately NOT bundled. libavcodec.so.63 has a hard
+# DT_NEEDED libva.so.2, and linuxdeploy auto-copies it from the build host -
+# but that copies the HOST's (older) libva, which shadows the host's newer,
+# driver-matched libva at runtime and breaks the VA-API driver handshake
+# (VAAPI silently falls back to CPU). Excluding it here makes the AppImage use
+# the host's libva2, matching its driver. libva2 is a runtime requirement
+# (the FFmpeg backend plugin needs it) - document it alongside the other host
+# deps. The verify block below confirms it is absent.
+"${linuxdeployBinary}" --appdir "${appDir}" --executable "${xtplayerLocation}"/XTPlayer --plugin qt --output appimage --icon-file "${xtplayerLocation}"/XTPlayer.png --desktop-file "${xtplayerLocation}"/XTPlayer.desktop \
+    --exclude-library "*libva*" || { echo 'Deploy failed' ; exit 1; }
 
 mv "${xtplayerSource}"/XTPlayer-"${architecture}".AppImage "${deployDirectory}"XTPlayer-"${version}"-Linux-"${architecture}".AppImage
 cp "${deployDirectory}"XTPlayer-"${version}"-Linux-"${architecture}".AppImage "${target}"
@@ -218,17 +267,30 @@ cp "${deployDirectory}"XTPlayer-"${version}"-Linux-"${architecture}".AppImage "$
 APPIMAGE_OUT="${deployDirectory}XTPlayer-${version}-Linux-${architecture}.AppImage"
 VERIFY_DIR=/tmp/xtp_appimage_verify
 rm -rf "${VERIFY_DIR}"
+mkdir -p "${VERIFY_DIR}"
 verified=0
 if command -v appimagetool >/dev/null 2>&1; then
     appimagetool -x "${APPIMAGE_OUT}" "${VERIFY_DIR}" >/dev/null 2>&1 && verified=1
 elif [ -x "${APPIMAGE_OUT}" ]; then
-    "${APPIMAGE_OUT}" --appimage-extract -o "${VERIFY_DIR}" >/dev/null 2>&1 && verified=1
+    # --appimage-extract takes NO -o flag: it always extracts to
+    # ./squashfs-root in the CWD. Run it in a subshell inside VERIFY_DIR so
+    # the tree lands where the finds below look (the old `-o "${VERIFY_DIR}"`
+    # made this branch fail unconditionally, silently skipping ALL checks).
+    (cd "${VERIFY_DIR}" && "${APPIMAGE_OUT}" --appimage-extract >/dev/null 2>&1) && verified=1
 fi
 if [ "${verified}" -eq 1 ]; then
     if find "${VERIFY_DIR}" -name 'libqwebp.so' | grep -q .; then
         echo "OK: libqwebp.so bundled in AppImage (webp thumbs enabled)."
     else
         echo "WARNING: libqwebp.so NOT found in AppImage - thumbs will fall back to jpg."
+    fi
+    # libva must NOT be bundled (it is provided by the host, matched to the
+    # host's VA-API driver). A bundled copy shadows the host's and breaks the
+    # driver handshake -> VAAPI falls back to CPU.
+    if find "${VERIFY_DIR}" -name 'libva.so.2*' | grep -q .; then
+        echo "WARNING: libva IS bundled in the AppImage - it will shadow the host libva2 and break VAAPI. Check --exclude-library."
+    else
+        echo "OK: libva not bundled (host libva2 used; requires libva2 on the target)."
     fi
     if [ "${codecEnabled}" = "1" ]; then
         BUNDLED_AVCODEC="$(find "${VERIFY_DIR}" -name 'libavcodec.so.63*' | head -1)"
@@ -237,6 +299,27 @@ if [ "${verified}" -eq 1 ]; then
             echo "OK: AV1 codec (dav1d) bundled in AppImage."
         else
             echo "WARNING: AV1 codec NOT properly bundled in AppImage (libavcodec lacks dav1d or libdav1d missing)."
+        fi
+        # Transcoder CLI: without it /transcode/<path> silently never works,
+        # and that only surfaces on a user's machine - so check it here.
+        if find "${VERIFY_DIR}" -path '*/usr/bin/ffmpeg' | grep -q . && \
+           find "${VERIFY_DIR}" -name 'libavdevice.so.63*' | grep -q . && \
+           find "${VERIFY_DIR}" -name 'libavfilter.so.12*' | grep -q .; then
+            echo "OK: transcoder CLI (ffmpeg + libavdevice/libavfilter) bundled in AppImage."
+        else
+            echo "WARNING: transcoder CLI NOT bundled - /transcode/<path> will not work."
+        fi
+        # The bundled CLI is only useful if the bundled libavcodec can encode
+        # H.264. Check the copy that actually shipped, not the source pack:
+        # linuxdeployqt may have bundled its own AV1-less FFmpeg instead.
+        # `strings`, not nm - x264 is static with hidden visibility and the lib
+        # is stripped, so no symbol table can show it.
+        if [ -n "${BUNDLED_AVCODEC}" ] && \
+           strings "${BUNDLED_AVCODEC}" 2>/dev/null | grep -q 'libx264'; then
+            echo "OK: bundled libavcodec can encode H.264 (libx264) - web transcoding works."
+        else
+            echo "WARNING: bundled libavcodec has NO H.264 encoder - /transcode/<path> will fail."
+            echo "         Rebuild the codec pack with x264 and redeploy."
         fi
     fi
 else

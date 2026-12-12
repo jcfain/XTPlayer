@@ -191,8 +191,6 @@ private slots:
 
     void on_browseVRLibraryButton_clicked();
 
-    void on_httpPort_valueChanged(int value);
-
     void on_chunkSizeDouble_valueChanged(double value);
 
     void on_httpRootLineEdit_textEdited(const QString &arg1);
@@ -203,11 +201,9 @@ private slots:
 
     void on_useMediaDirectoryCheckbox_clicked(bool checked);
 
-    void on_webSocketPort_valueChanged(int arg1);
+    void on_httpPort_valueChanged(int value);
 
     void on_httpPortSpinBox_editingFinished();
-
-    void on_webSocketPortSpinBox_editingFinished();
 
     void on_httpThumbQualitySpinBox_editingFinished();
     void on_openDeoPDFButton_clicked();

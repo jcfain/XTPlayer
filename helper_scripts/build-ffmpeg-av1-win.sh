@@ -19,6 +19,12 @@
 # bundled by Qt automatically (no launcher needed; absent DLLs = old
 # behavior, automatic fallback).
 #
+# H.264 encoding: libx264 is cross-built from source (MinGW has no x264 dev
+# package) and enabled with --enable-gpl, plus NVENC via nv-codec-headers
+# (header-only, built from source). This is what XTEngine's server-side web
+# transcode (/transcode/<path>) encodes to, for browsers that cannot play the
+# source codec (HEVC video, DTS audio, ...).
+#
 # Usage:   helper_scripts/build-ffmpeg-av1-win.sh [--clean|--reuse]
 # Env:     CODEC_PREFIX  install prefix (default: $HOME/git/ffmpeg-n9.0.1-av1-win)
 #          FFMPEG_SRC    FFmpeg source dir (default: $HOME/git/ffmpeg)
@@ -32,6 +38,7 @@ set -e
 FFMPEG_TAG=n9.0.1
 DAV1D_TAG=1.5.1
 AOM_TAG=v3.15.2
+X264_TAG=stable
 FFMPEG_SRC="${FFMPEG_SRC:-${HOME}/git/ffmpeg}"
 CODEC_PREFIX="${CODEC_PREFIX:-${HOME}/git/ffmpeg-n9.0.1-av1-win}"
 # A relative CODEC_PREFIX (e.g. from CI) is resolved against the current
@@ -72,7 +79,17 @@ for tool in ar nm ranlib dlltool strip; do
         fi
     fi
 done
-# The MSYS2-copied tools (dlltool, strip) are native Win32, but their
+# x264's configure endian test runs ${STRINGS} (default ${cross_prefix}strings
+# = ${XP}-strings) over a conftest object; without it the test dies with
+# "endian test failed". Unlike ar/nm/dlltool/strip, MSYS2's binutils ships
+# strings ONLY unprefixed in /mingw64/bin (the /mingw64/${XP}/bin dir the loop
+# above uses has no strings), so copy that one under the prefixed name. Its
+# runtime DLL deps are the same four the loop below copies for dlltool/strip.
+if [ ! -e "${MINGW_PREFIX}/bin/${XP}-strings.exe" ] \
+   && [ -e "/c/msys64/mingw64/bin/strings.exe" ]; then
+    cp "/c/msys64/mingw64/bin/strings.exe" "${MINGW_PREFIX}/bin/${XP}-strings.exe"
+fi
+# The MSYS2-copied tools (dlltool, strip, strings) are native Win32, but their
 # runtime DLL deps (libintl-8, libz-1, libzstd, libwinpthread-1 - all
 # declared deps of the binutils package) live in /c/msys64/mingw64/bin/,
 # NOT in Qt's MinGW bin dir - without them next to the exe the tools fail
@@ -158,6 +175,13 @@ fi
 WORKDIR="$(pwd)"
 DAV1D_SRC="${WORKDIR}/dav1d-src"
 AOM_SRC="${WORKDIR}/aom-src"
+X264_SRC="${WORKDIR}/x264-src"
+NVCH_SRC="${WORKDIR}/nv-codec-headers-src"
+# MSYS2 make (4.x) understands POSIX /c/... paths; the default `make` on
+# the runner is GnuWin32 3.81 (native Win32). Defined here because the codec
+# builds below all use it.
+MAKE=/c/msys64/usr/bin/make.exe
+[ -x "${MAKE}" ] || MAKE=make
 
 # ---------------------------------------------------------------------------
 # dav1d (cross, meson)
@@ -255,6 +279,73 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# x264 (cross, autotools MinGW) - the H.264 encoder for the web transcode
+# ---------------------------------------------------------------------------
+# Built from source: MinGW has no x264 dev package. --disable-cli: the x264
+# CLI is not used (FFmpeg drives the library) and would need readline.
+#
+# STATIC-ONLY (--disable-shared) on purpose. FFmpeg's --enable-libx264 puts
+# "-lx264" on avcodec's link line; if a shared libx264.dll is reachable the
+# linker records an import entry for it, and LoadLibrary(avcodec-63.dll) then
+# fails on any machine without that DLL -> "FFmpeg library not found" + the Qt
+# FFmpeg plugin never loads, so NO video plays at all (not just transcoding).
+# With only libx264.a present, -lx264 resolves to the archive and x264 is
+# baked into avcodec-63.dll with no new runtime dependency.
+if [ ! -f "${CODEC_PREFIX}/lib/libx264.a" ]; then
+    echo "==> Building x264 ${X264_TAG} (${XP}, static)"
+    if [ ! -d "${X264_SRC}/.git" ]; then
+        git clone --depth 1 --branch "${X264_TAG}" \
+            https://code.videolan.org/videolan/x264.git "${X264_SRC}"
+    fi
+    cd "${X264_SRC}"
+    make distclean >/dev/null 2>&1 || true
+    ./configure --cross-prefix="${XP}-" \
+        --host="${XP}" \
+        --prefix="${CODEC_PREFIX}" \
+        --disable-shared \
+        --enable-static \
+        --enable-pic \
+        --disable-cli
+    "${MAKE}" -j"${JOBS}"
+    # RANLIB= : skip the install step's ranlib. x264's install-lib-static rule
+    # runs $(RANLIB) over the INSTALLED archive at an absolute MSYS path
+    # (/d/a/...); the cross ranlib is a NATIVE Win32 exe and cannot resolve that
+    # POSIX path, so it dies with "No such file" and `make install` fails. The
+    # archive is ALREADY indexed by the build step's ranlib (Makefile runs it on
+    # the relative path, which native ranlib resolves fine), and `install -m 644`
+    # copies it byte-for-byte - so the install-step ranlib is redundant. Skipping
+    # it (RANLIB empty makes the rule's $(if $(RANLIB),...) a no-op) is safe.
+    "${MAKE}" install RANLIB=
+    cd "${WORKDIR}"
+else
+    echo "==> x264 already in ${CODEC_PREFIX} (skipping)"
+fi
+
+# ---------------------------------------------------------------------------
+# nv-codec-headers (NVENC/NVDEC headers) - header only, built from source
+# ---------------------------------------------------------------------------
+# FFmpeg auto-detects NVENC via pkg-config (ffnvcodec.pc), but the headers are
+# not in any package manager. Build them into CODEC_PREFIX (no admin needed) so
+# configure finds them. If this fails the build still produces a working FFmpeg
+# with libx264 H.264 encoding - only the NVENC fast path is lost.
+if [ ! -f "${CODEC_PREFIX}/lib/pkgconfig/ffnvcodec.pc" ]; then
+    echo "==> Building nv-codec-headers (NVENC/NVDEC headers)"
+    if [ ! -d "${NVCH_SRC}/.git" ]; then
+        # git.videolan.org no longer serves this repo (ls-remote: "repository
+        # not found"); the FFmpeg org mirror on GitHub is the canonical home and
+        # is what the pre-bundling ffmpegBuild.sh cloned from.
+        git clone --depth 1 https://github.com/FFmpeg/nv-codec-headers.git "${NVCH_SRC}" \
+            || echo "WARNING: could not clone nv-codec-headers; NVENC will be disabled."
+    fi
+    if [ -d "${NVCH_SRC}/.git" ]; then
+        "${MAKE}" -C "${NVCH_SRC}" install PREFIX="${CODEC_PREFIX}" LIBDIR=lib \
+            || echo "WARNING: nv-codec-headers install failed; NVENC will be disabled."
+    fi
+else
+    echo "==> ffnvcodec.pc already in ${CODEC_PREFIX} (skipping)"
+fi
+
+# ---------------------------------------------------------------------------
 # FFmpeg n9.0.1 (cross, MinGW)
 # ---------------------------------------------------------------------------
 echo "==> FFmpeg source: ${FFMPEG_SRC} (tag ${FFMPEG_TAG})"
@@ -271,10 +362,6 @@ git -C "${FFMPEG_SRC}" checkout "${FFMPEG_TAG}"
 # resolve - they are not MSYS binaries and don't translate /c/... paths.
 # In-tree, the source Makefile is used directly and works with any make.
 BUILD_DIR="${FFMPEG_SRC}"
-# MSYS2 make (4.x) understands POSIX /c/... paths; the default `make` on
-# the runner is GnuWin32 3.81 (native Win32).
-MAKE=/c/msys64/usr/bin/make.exe
-[ -x "${MAKE}" ] || MAKE=make
 echo "==> Tool diagnostics"
 echo "MINGW_PREFIX=${MINGW_PREFIX}"
 ls "${MINGW_PREFIX}/bin/" 2>/dev/null | grep -E "^${XP}-(gcc|g\+\+|ar|nm|ranlib|pkg-config)\.exe$" || echo "  (no cross tools listed!)"
@@ -288,8 +375,10 @@ PKG_CONFIG_LIBDIR="${CODEC_PREFIX}/lib/pkgconfig" \
     --arch=x86_64 \
     --target-os=mingw32 \
     --enable-shared \
+    --enable-gpl \
     --enable-libdav1d \
     --enable-libaom \
+    --enable-libx264 \
     --enable-network \
     --disable-doc
 
@@ -333,5 +422,77 @@ elif [ ! -f "${CODEC_PREFIX}/bin/aom.dll" ]; then
     echo "ERROR: aom DLL (libaom.dll/aom.dll) missing from ${CODEC_PREFIX}/bin (layout printed above)"
     exit 1
 fi
+# x264 is STATICALLY linked into avcodec-63.dll. Had it been built shared,
+# avcodec-63.dll would carry an import entry for libx264.dll and
+# LoadLibrary(avcodec-63.dll) would fail on any machine without that DLL ->
+# "FFmpeg library not found" + the Qt FFmpeg plugin never loads, so no video
+# plays at all. Verify the import table is clean rather than trusting the build.
+if [ -f "${CODEC_PREFIX}/bin/libx264.dll" ] || [ -f "${CODEC_PREFIX}/bin/x264.dll" ]; then
+    echo "ERROR: an x264 DLL is present - x264 must be built static, not shared."
+    exit 1
+fi
+X264_IMPORTS_X264=1
+for od in "${XP}-objdump" objdump; do
+    if command -v "${od}" >/dev/null 2>&1; then
+        if "${od}" -p "${AVCODEC_DLL}" 2>/dev/null | grep -qi 'DLL Name:.*x264'; then
+            X264_IMPORTS_X264=0
+        fi
+        break
+    fi
+done
+if [ "${X264_IMPORTS_X264}" -eq 0 ]; then
+    echo "ERROR: avcodec-63.dll imports an x264 DLL - x264 must be static."
+    exit 1
+fi
+echo "OK: libx264 statically linked into avcodec-63.dll (no x264 DLL import)"
+# The H.264 encoder itself has to be compiled into avcodec (the web transcode
+# /transcode/<path> targets libx264). Same reasoning as the dav1d check above:
+# nm -D only shows the export table, so grep the binary for the encoder name.
+if grep -qa "libx264" "${AVCODEC_DLL}"; then
+    echo "OK: H.264 (libx264) encoder present in avcodec-63.dll"
+else
+    echo "ERROR: libx264 strings missing from avcodec-63.dll"
+    exit 1
+fi
+# scale_cuda: the GPU resizer XTEngine's NVDEC->NVENC transcode chain needs.
+# Autodetected via cuda_llvm (clang + NVPTX backend, no CUDA toolkit - FFmpeg
+# compiles the device code with -nocudainc and its own compat shim). If the
+# runner's clang lacks NVPTX the filter is simply absent and XTEngine falls
+# back to software transcoding, which still works - hence a loud warning and
+# not a hard failure.
+_AVFILTER=""
+for _cand in "${CODEC_PREFIX}/bin/avfilter-12.dll" "${CODEC_PREFIX}/bin/libavfilter-12.dll"; do
+    [ -f "${_cand}" ] && _AVFILTER="${_cand}" && break
+done
+if [ -n "${_AVFILTER}" ] && grep -qa "scale_cuda" "${_AVFILTER}"; then
+    echo "OK: scale_cuda filter present (NVDEC->NVENC GPU scaling available)"
+else
+    echo "WARNING: scale_cuda filter NOT in ${_AVFILTER:-<no avfilter dll>} -"
+    echo "         XTEngine will fall back to software transcoding on Windows."
+    echo "         (cuda_llvm autodetect needs a clang with the NVPTX backend.)"
+fi
+
+# ---- Required-capability audit: the last thing this script prints ----
+# The codec pack's contract is hardware transcoding (NVDEC/NVENC via
+# ffnvcodec). A software-only ffmpeg must never enter the CI cache quietly:
+# actions/cache saves on success, and a cache hit skips this script - and
+# every warning in it - on all later runs. So a missing ffnvcodec is fatal
+# here, not a warning. Checked statically (pkgconfig file + strings in the
+# stripped DLL), matching this script's existing audit style.
+if [ ! -f "${CODEC_PREFIX}/lib/pkgconfig/ffnvcodec.pc" ]; then
+    echo "ERROR: ffnvcodec.pc missing - nv-codec-headers did not make it into this"
+    echo "       build (the clone/install above must have failed). A software-only"
+    echo "       pack would be cached and silently reused by every later run;"
+    echo "       refusing to produce one. Re-run with --clean."
+    exit 1
+fi
+if grep -qa 'h264_nvenc' "${AVCODEC_DLL}"; then
+    echo "OK: NVDEC/NVENC present (ffnvcodec + h264_nvenc in avcodec-63.dll)"
+else
+    echo "ERROR: h264_nvenc strings missing from avcodec-63.dll - ffnvcodec headers"
+    echo "       were present but configure did not pick them up. Re-run with --clean."
+    exit 1
+fi
+
 echo "==> Done. Codec DLLs in ${CODEC_PREFIX}/bin"
 

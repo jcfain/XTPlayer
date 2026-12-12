@@ -77,6 +77,15 @@ src/.qmake.stash
 # helper_scripts/build-ffmpeg-av1*.sh or flatpak/build-kde-runtime.sh
 build*/
 /libav*
+
+# Codec build source checkouts created by helper_scripts/build-ffmpeg-av1*.sh
+# when run from the repo root (the x64 script clones in-place; the cross
+# scripts use an external WORKDIR but may be pointed here too).
+/x264-src/
+/nv-codec-headers-src/
+/dav1d-src/
+/aom-src/
+/ffmpeg-src/
 /XTPlayer-release
 src/www/.vscode
 settings_export*

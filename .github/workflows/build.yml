@@ -271,6 +271,9 @@ jobs:
           cp -f "${CODEC_PREFIX}/lib"/libswresample.so.7*  "${APPDIR}/usr/lib/"
           cp -f "${CODEC_PREFIX}/lib"/libdav1d.so.7*       "${APPDIR}/usr/lib/" 2>/dev/null || true
           cp -f "${CODEC_PREFIX}/lib"/libaom.so.3*         "${APPDIR}/usr/lib/" 2>/dev/null || true
+          # ffmpeg CLI + libavdevice/libavfilter are staged AFTER linuxdeploy
+          # (below) - the core scans every ELF in usr/bin and hard-fails on
+          # unresolvable deps (libavdevice.so.63 is not on any loader path).
           # Image format plugins (webp, tiff, ...): loaded at runtime via
           # QPluginLoader, so linuxdeploy never deploys them. Pre-stage the
           # full set from the Qt tree (matches what windeployqt/macdeployqt
@@ -366,7 +369,33 @@ jobs:
             --exclude-library "*libqsqlodbc*" \
             --exclude-library "*libqsqldb2*" \
             --exclude-library "*libqsqlibase*" \
-            --exclude-library "*libqsqlfirebird*"
+            --exclude-library "*libqsqlfirebird*" \
+            --exclude-library "*libva*"
+          # Belt-and-braces: remove any libva linuxdeploy still copied (e.g. a
+          # transitive dep the --exclude-library glob missed). libva must NOT be
+          # bundled - it is provided by the host, matched to the host's VA-API
+          # driver; a bundled copy shadows it and breaks the driver handshake
+          # (VAAPI falls back to CPU). libavcodec.so.63's DT_NEEDED libva.so.2
+          # then resolves against the host libva2 (a runtime requirement).
+          find "${APPDIR}" -name 'libva*.so*' -delete
+          # ffmpeg CLI for XTEngine's web transcoder (/transcode/<path>).
+          # Staged AFTER linuxdeploy: the core scans every ELF in usr/bin and
+          # hard-fails on unresolvable deps. ffmpeg links libavdevice/libavfilter
+          # which are not on any loader path the core searches (appdir is
+          # deliberately NOT on LD_LIBRARY_PATH - see the guard above). Staging
+          # after linuxdeploy avoids the scan entirely; at runtime AppRun exports
+          # usr/lib on LD_LIBRARY_PATH so ffmpeg resolves everything from the
+          # bundle. Transcoder::findFFmpegPath() probes applicationDirPath() +
+          # "/ffmpeg", and XTPlayer lives in usr/bin, so that is where it goes.
+          # Hard-fail: a missing binary makes transcoding silently never work.
+          cp -f "${CODEC_PREFIX}/bin/ffmpeg" "${APPDIR}/usr/bin/ffmpeg" \
+            || { echo "ERROR: ${CODEC_PREFIX}/bin/ffmpeg missing"; exit 1; }
+          chmod +x "${APPDIR}/usr/bin/ffmpeg"
+          cp -f "${CODEC_PREFIX}/lib"/libavdevice.so.63* "${APPDIR}/usr/lib/" \
+            || { echo "ERROR: libavdevice.so.63 missing (ffmpeg CLI needs it)"; exit 1; }
+          cp -f "${CODEC_PREFIX}/lib"/libavfilter.so.12* "${APPDIR}/usr/lib/" \
+            || { echo "ERROR: libavfilter.so.12 missing (ffmpeg CLI needs it)"; exit 1; }
+          echo "OK: staged ffmpeg CLI + libavdevice/libavfilter (post-linuxdeploy)"
           # CRITICAL: the ffmpeg plugin has transitive Qt6 deps that
           # linuxdeploy does NOT deploy (it only follows the main executable's
           # deps, not the plugin's). Without them, the plugin loads the SYSTEM
@@ -728,6 +757,17 @@ jobs:
           cp -f "${CODEC_PREFIX}/lib"/libswresample.so.7*  "${APPDIR}/usr/lib/"
           cp -f "${CODEC_PREFIX}/lib"/libdav1d.so.7*       "${APPDIR}/usr/lib/" 2>/dev/null || true
           cp -f "${CODEC_PREFIX}/lib"/libaom.so.3*         "${APPDIR}/usr/lib/" 2>/dev/null || true
+          # ffmpeg CLI for XTEngine's web transcoder (/transcode/<path>), plus
+          # the libavdevice/libavfilter it links but the Qt FFmpeg backend does
+          # not. Same staging + hard-fail rationale as the x86_64 job.
+          cp -f "${CODEC_PREFIX}/bin/ffmpeg" "${APPDIR}/usr/bin/ffmpeg" \
+            || { echo "ERROR: ${CODEC_PREFIX}/bin/ffmpeg missing"; exit 1; }
+          chmod +x "${APPDIR}/usr/bin/ffmpeg"
+          cp -f "${CODEC_PREFIX}/lib"/libavdevice.so.63* "${APPDIR}/usr/lib/" \
+            || { echo "ERROR: libavdevice.so.63 missing (ffmpeg CLI needs it)"; exit 1; }
+          cp -f "${CODEC_PREFIX}/lib"/libavfilter.so.12* "${APPDIR}/usr/lib/" \
+            || { echo "ERROR: libavfilter.so.12 missing (ffmpeg CLI needs it)"; exit 1; }
+          echo "OK: staged ffmpeg CLI + libavdevice/libavfilter"
           # Image format plugins (webp, tiff, ...): loaded at runtime via
           # QPluginLoader, so linuxdeploy never deploys them. Pre-stage the
           # full set from the Qt tree (matches what windeployqt/macdeployqt
@@ -928,7 +968,8 @@ jobs:
             --exclude-library "*libqsqlodbc*" \
             --exclude-library "*libqsqldb2*" \
             --exclude-library "*libqsqlibase*" \
-            --exclude-library "*libqsqlfirebird*"
+            --exclude-library "*libqsqlfirebird*" \
+            --exclude-library "*libva*"
           # Remove the GStreamer multimedia plugin: this linuxdeploy version has
           # no --exclude-plugin flag, so drop it after deployment. The app's
           # default media backend is the bundled FFmpeg (with AV1); the GStreamer
@@ -1010,6 +1051,12 @@ jobs:
           # FFmpeg's libpulse, so it's safe to remove. Must run AFTER linuxdeploy.
           find "${APPDIR}" -name "libpulse.so.0*" -delete
           find "${APPDIR}" -name "libpulsecommon*" -delete
+          # Belt-and-braces: remove any libva linuxdeploy still copied. libva is
+          # NOT bundled (the host provides libva2, matched to its VA-API driver);
+          # a bundled copy shadows it and breaks the driver handshake. The
+          # aarch64 bundle never staged libva, so this only removes a copy the
+          # core may have pulled in transitively. Must run AFTER linuxdeploy.
+          find "${APPDIR}" -name 'libva*.so*' -delete
           # Build the aarch64 AppImage with the TARGET-ARCH appimagetool v1
           # (a plain qemu-aarch64 run - no nesting). appimagetool v1 takes
           # the AppDir and the output name as positional args.
@@ -1116,6 +1163,16 @@ jobs:
           # binutils: the mingw32 target path needs dlltool (import lib
           # from .def); the build script copies it from here.
           C:/msys64/usr/bin/pacman.exe -Sy --noconfirm mingw-w64-x86_64-pkg-config mingw-w64-x86_64-binutils
+          # clang for FFmpeg's cuda_llvm autodetect: the scale_cuda filter (the
+          # GPU resizer in XTEngine's NVDEC->NVENC transcode chain) compiles its
+          # device code with clang -nocudainc plus FFmpeg's own compat shim, so
+          # NO CUDA toolkit is needed - just a clang with the NVPTX backend,
+          # which the official LLVM release build has. Without it the filter is
+          # simply absent and XTEngine falls back to software transcoding.
+          # choco updates the MACHINE path, not this job's env - append it via
+          # GITHUB_PATH so the next steps see clang.exe.
+          choco install llvm -y
+          echo "C:\Program Files\LLVM\bin" >> "$GITHUB_PATH"
       - name: Checkout QtGamepadLegacy
         uses: actions/checkout@v4
         with:
@@ -1321,6 +1378,24 @@ jobs:
             ls -la "$CODEC_PREFIX/bin/"
             exit 1
           fi
+          # ffmpeg CLI for XTEngine's web transcoder (/transcode/<path>) plus
+          # the libavdevice/libavfilter it links but the Qt FFmpeg backend does
+          # not. Transcoder::findFFmpegPath() probes applicationDirPath() +
+          # "/ffmpeg", and XTPlayer.exe sits at the zip root, so ffmpeg.exe goes
+          # there too. Hard-fail: a missing binary makes transcoding silently
+          # never work, which only surfaces on a user's machine.
+          cp "$CODEC_PREFIX/bin/ffmpeg.exe" "$STAGING/" \
+            || { echo "ERROR: ffmpeg.exe missing from ${CODEC_PREFIX}/bin"; ls -la "$CODEC_PREFIX/bin/"; exit 1; }
+          # autotools+MinGW may name these with or without the lib prefix
+          # (same ambiguity as dav1d/aom above), so probe both.
+          for _pat in avdevice-63 libavdevice-63 avfilter-12 libavfilter-12; do
+            [ -f "$CODEC_PREFIX/bin/${_pat}.dll" ] && cp "$CODEC_PREFIX/bin/${_pat}.dll" "$STAGING/"
+          done
+          for _need in avdevice avfilter; do
+            ls "$STAGING/" | grep -qE "(lib)?${_need}" \
+              || { echo "ERROR: ${_need} DLL missing from ${CODEC_PREFIX}/bin"; ls -la "$CODEC_PREFIX/bin/"; exit 1; }
+          done
+          echo "OK: staged ffmpeg.exe + avdevice/avfilter DLLs"
           # Zip with contents at the zip root (like the 7z releases).
           # The runner's tar (via Git Bash) is GNU tar, which CANNOT write
           # zip archives: "-a -cf x.zip" produced a plain tar named .zip
@@ -1337,11 +1412,16 @@ jobs:
           # LoadLibrary(avcodec-63.dll) fails -> "FFmpeg library not found"
           # and the Qt FFmpeg plugin never loads (no video playback).
           _ziplist="$("/c/Program Files/7-Zip/7z.exe" l "../XTPlayer-${{ inputs.version }}_Win_x86_64.zip")"
-          for _dll in avcodec-63.dll avformat-63.dll avutil-61.dll swscale-10.dll swresample-7.dll libdav1d.dll libaom.dll ffmpegmediaplugin.dll; do
+          for _dll in avcodec-63.dll avformat-63.dll avutil-61.dll swscale-10.dll swresample-7.dll libdav1d.dll libaom.dll ffmpegmediaplugin.dll ffmpeg.exe; do
             echo "$_ziplist" | grep -q "${_dll}" \
-              || { echo "ERROR: ${_dll} missing from the zip"; echo "$_ziplist" | grep -iE 'aom|dav1d|avcodec|multimedia' || true; exit 1; }
+              || { echo "ERROR: ${_dll} missing from the zip"; echo "$_ziplist" | grep -iE 'aom|dav1d|avcodec|avdevice|avfilter|ffmpeg|multimedia' || true; exit 1; }
           done
-          echo "OK: zip contains the full FFmpeg runtime closure"
+          # avdevice/avfilter: the lib prefix varies by toolchain, so check loosely.
+          for _need in avdevice avfilter; do
+            echo "$_ziplist" | grep -qE "(lib)?${_need}" \
+              || { echo "ERROR: ${_need} DLL missing from the zip"; exit 1; }
+          done
+          echo "OK: zip contains the full FFmpeg runtime closure + transcoder CLI"
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
@@ -1519,6 +1599,53 @@ jobs:
               install_name_tool -change "$old" "@rpath/libdav1d.7.dylib" "$dylib"
             done
           done
+          # ffmpeg CLI for XTEngine's web transcoder (/transcode/<path>), plus
+          # the libavdevice/libavfilter it links but the Qt FFmpeg backend does
+          # not. The binary goes in Contents/MacOS/ next to XTPlayer so
+          # Transcoder::findFFmpegPath()'s applicationDirPath() + "/ffmpeg"
+          # probe finds it. Hard-fail if any piece is missing: a missing binary
+          # makes transcoding silently never work.
+          test -f "$CODEC_PREFIX/bin/ffmpeg" \
+            || { echo "ERROR: ${CODEC_PREFIX}/bin/ffmpeg missing"; exit 1; }
+          test -f "$CODEC_PREFIX/lib/libavdevice.63.dylib" \
+            || { echo "ERROR: libavdevice.63.dylib missing (ffmpeg CLI needs it)"; exit 1; }
+          test -f "$CODEC_PREFIX/lib/libavfilter.12.dylib" \
+            || { echo "ERROR: libavfilter.12.dylib missing (ffmpeg CLI needs it)"; exit 1; }
+          cp "$CODEC_PREFIX/lib/libavdevice.63.dylib" "$APP/Contents/Frameworks/"
+          cp "$CODEC_PREFIX/lib/libavfilter.12.dylib" "$APP/Contents/Frameworks/"
+          cp "$CODEC_PREFIX/bin/ffmpeg"               "$APP/Contents/MacOS/ffmpeg"
+          chmod +x "$APP/Contents/MacOS/ffmpeg"
+          # FFmpeg stamps its darwin outputs with ABSOLUTE build paths - both as
+          # the install name and as the cross-references. The "Verify bundle
+          # links" step requires every Frameworks dylib to carry an @rpath
+          # install name, and dyld refuses absolute build paths at runtime, so
+          # normalize the two new dylibs and rewrite every absolute reference in
+          # them AND in the ffmpeg binary to @rpath/<basename>. System-library
+          # references (/usr/lib/*, /System/*) exist on every Mac and must stay
+          # absolute - rewriting them to @rpath would make dyld fail to resolve
+          # them, so the rewrite below skips them.
+          for lib in libavdevice.63 libavfilter.12; do
+            install_name_tool -id "@rpath/${lib}.dylib" \
+              "$APP/Contents/Frameworks/${lib}.dylib"
+          done
+          # The binary lives in Contents/MacOS/, so it needs the Frameworks
+          # dir on its rpath to resolve the @rpath references below.
+          install_name_tool -add_rpath "@executable_path/../Frameworks" \
+            "$APP/Contents/MacOS/ffmpeg" 2>/dev/null || true
+          for f in "$APP/Contents/Frameworks/libavdevice.63.dylib" \
+                   "$APP/Contents/Frameworks/libavfilter.12.dylib" \
+                   "$APP/Contents/MacOS/ffmpeg"; do
+            for arch in arm64 x86_64; do
+              for old in $(otool -L -arch "$arch" "$f" 2>/dev/null \
+                             | awk '/compatibility version/ {print $1}' \
+                             | grep -E '^/' | grep -vE '^/(usr/lib|System)/' \
+                             | sort -u); do
+                install_name_tool -change "$old" "@rpath/$(basename "$old")" \
+                  "$f" 2>/dev/null || true
+              done
+            done
+          done
+          echo "OK: staged ffmpeg CLI + libavdevice/libavfilter"
           # App data (same set as mac_release_deploy.sh)
           cp -R src/themes "$APP/Contents/MacOS/"
           cp -R src/images "$APP/Contents/MacOS/"
@@ -1592,6 +1719,27 @@ jobs:
               *) echo "ERROR: $(basename "$f") has non-rpath install name: $ID"; exit 1 ;;
             esac
           done
+          # The transcoder CLI is an executable, not a dylib, so the loops above
+          # do not cover it: check it is present, executable, and free of
+          # absolute build paths (any left over would make dyld refuse to run
+          # it on the user's Mac).
+          test -x "$APP/Contents/MacOS/ffmpeg" \
+            || { echo "ERROR: ffmpeg CLI missing from Contents/MacOS"; exit 1; }
+          # Extract each dependency's recorded name (first field of every otool
+          # dep line) and flag only NON-system absolute paths. The old unanchored
+          # grep '/[^ ]*\.dylib' also matched the tail of @rpath/libX.dylib refs,
+          # false-flagging correctly-rewritten links. System libs (/usr/lib/*,
+          # /System/*) exist on every Mac and are not "build paths".
+          FFMPEG_BAD=$(otool -L "$APP/Contents/MacOS/ffmpeg" 2>/dev/null \
+                         | awk '/compatibility version/ {print $1}' \
+                         | grep -E '^/' | grep -vE '^/(usr/lib|System)/' \
+                         | sort -u || true)
+          if [ -n "$FFMPEG_BAD" ]; then
+            echo "ERROR: absolute build paths remain in the ffmpeg CLI:"
+            echo "$FFMPEG_BAD"
+            exit 1
+          fi
+          echo "OK: ffmpeg CLI present and links resolve via @rpath"
           echo "Bundle links OK"
       - name: Upload artifact
         uses: actions/upload-artifact@v4
