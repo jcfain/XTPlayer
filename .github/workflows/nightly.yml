@@ -13,6 +13,11 @@
 #     commit. `concurrency` cancels the in-flight run when a newer push
 #     lands, so a burst of commits coalesces into one build of the newest
 #     commit.
+#   - repository_dispatch (xengine-updated): sent by XTEngine's tests.yml
+#     after its unit tests pass on a Development push, so engine-only
+#     changes also produce a fresh nightly without waiting for an XTPlayer
+#     commit. Authenticated with the XTPLAYER_DISPATCH_TOKEN PAT (the
+#     default GITHUB_TOKEN cannot dispatch across repositories).
 #   - schedule (Mon + Thu 02:00 UTC): safety net + cache warmer. When nothing
 #     changed since the last successful build (Development HEAD == 'nightly'
 #     tag target) the heavy jobs are skipped and only keep-warm runs, which
@@ -28,6 +33,8 @@ name: Nightly
 on:
   push:
     branches: [Development]
+  repository_dispatch:
+    types: [xengine-updated]
   schedule:
     - cron: '0 2 * * 1,4'
   workflow_dispatch: {}
