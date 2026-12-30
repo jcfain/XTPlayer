@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=XTPlayer
-Version=0.7.1
+Version=0.7.2
 Exec=XTPlayer
 Icon=io.github.jcfain.XTPlayer
 Comment=Cross platform TCode media funscript player
